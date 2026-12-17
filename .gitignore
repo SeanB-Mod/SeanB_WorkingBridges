@@ -1,0 +1,12 @@
+/out/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.log
+*.zip
+*.aux
+*.arc
+*.ovl
+!lua/*.ovl/
+__pycache__/
