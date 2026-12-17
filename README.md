@@ -56,3 +56,7 @@ If compatibility verification fails, avoid opening or saving parks that depend o
 | Manifest.xml | Content pack identity and 1.0 version |
 
 The resolver checks three engine sections and searches for unique instruction sequences. A changed timestamp can pass if the checked layout still matches. A new engine layout needs review before activation. Keep the checks in place when updating profiles.
+
+## License
+
+The original Working Bridges code and documentation are available under the [MIT License](LICENSE). This grant includes the original code in the version 1.0 release. Third-party game assets, trademarks and framework components remain subject to their respective owners' terms.
