@@ -4,6 +4,16 @@ Working Bridges adds elevated paths to Jurassic World Evolution 3. The path tool
 
 This repository contains the native helper, Lua scripts, manifest, tests and packaging tools. You can compile and test the DLL from this checkout. Packaging a playable mod also requires an existing Working Bridges asset pack. The game, prebuilt meshes, textures and material archives are excluded.
 
+## Custom shaders
+
+The [Custom Shaders](Custom%20Shaders) folder provides documentation and implementation references for JWE3 modders who want to create their own shader effects. It covers adapting DXIL shader programs, building a separate ARC, configuring FGM materials and registering the new material family with the game engine.
+
+- [Step-by-step shader guide](Custom%20Shaders/Working-Bridges-Custom-Shader-Guide.md) — a concise, general tutorial for modders.
+- [AI implementation pack](Custom%20Shaders/Working-Bridges-Shader-Implementation-AI-Pack.zip) — original scripts, native integration code and archive structure documentation for technical reference.
+- [Single-file AI context](Custom%20Shaders/Working-Bridges-Shader-Implementation-AI-Context.md) — the detailed guide and implementation references in one document for use with AI assistants such as Claude or GPT.
+
+The implementation references require locally extracted game assets and development dependencies to run.
+
 ## Build on Windows x64
 
 Use PowerShell 7 and Zig 0.13.0 for Windows x86-64. Run these commands at the repository root. Put Zig on PATH or supply the absolute path to zig.exe with the -Zig option.
