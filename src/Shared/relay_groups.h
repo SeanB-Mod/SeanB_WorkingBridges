@@ -77,7 +77,7 @@ static void *reserve_relay_groups(uintptr_t base,uintptr_t low,uintptr_t high,
     return owned_relay;
 }
 static uintptr_t relay_destination(uintptr_t base,unsigned char *relay,unsigned i){
-    if(!relay_groups[0]&&!relay_groups[1])return (uintptr_t)relay+relay_offsets[i];
+    if(!relay_groups[0]&&!relay_groups[1])return (uintptr_t)relay+fp_relay_offset(i);
     int k=group_for_site(base,i);
     return k<0?0:(uintptr_t)(relay_groups[k]+i*FP_SLOT_BYTES);
 }
@@ -86,7 +86,7 @@ static int finish_relay_groups(uintptr_t base,unsigned char *relay){
     if(!groups_cover_all(base))return 0;
     for(unsigned i=0;i<FP_SITE_COUNT;i++)if(!fp_pointer_site(i)){
         unsigned char *slot=(unsigned char*)relay_destination(base,relay,i);
-        uintptr_t target=(uintptr_t)(relay+relay_offsets[i]);
+        uintptr_t target=(uintptr_t)(relay+fp_relay_offset(i));
         /* Same register-preserving absolute jump as the queue continuations. */
         memcpy(slot,absolute_jump,sizeof(absolute_jump));
         memcpy(slot+sizeof(absolute_jump),&target,sizeof(target));

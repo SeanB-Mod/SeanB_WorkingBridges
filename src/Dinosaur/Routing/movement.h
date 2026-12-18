@@ -119,10 +119,6 @@ static uint64_t *dino_capture_full_query(void *grid,uint64_t *handle,
         AcquireSRWLockExclusive(&dino_route_stop_lock);
         FPDinoMoveContext *move=&dino_moves[(actor^(actor>>32))&255];
         if(move->actor==actor&&move->world==atomic_load(&dino_route_stop_world)){
-            if(request->profile<14){
-                atomic_store(&dino_strip_query_grids[request->profile],(uintptr_t)grid);
-                atomic_fetch_or(&dino_strip_profiles,1u<<request->profile);
-            }
             move->grid=grid;
             command=move->command;
             move->proof_template=(FPGNativeRequest){

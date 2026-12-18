@@ -1,4 +1,4 @@
--- Unshipped pure mapping prototype; no game/API hooks.
+-- Maps standard path types to the corresponding bridge styles and widths.
 local entries={
 {source="PAT_Small_Element",ui="PAT_Small",bridge="PAT_Small_Bridge_Element",width=4,invisible=false,legacy=true},
 {source="PAT_Small_Classic_Element",ui="PAT_Small_Classic",bridge="PAT_Small_Bridge_Classic_Element",width=4,invisible=false,legacy=false},

@@ -1,4 +1,4 @@
-/* FP202: owned bridge-prop transform only, at the guarded B134CF call.
+/* Align only mod-owned bridge prop transforms at the verified native call.
    The caller's native connection provider is live input. Kind0 is its exact
    linear height formula (B05CCD..B05D26); kind2 is constant. No terrain query,
    retained pointer, frame polling, physics-result synthesis or route edit. */
@@ -35,7 +35,7 @@ static size_t emit_bridge_prop_relay(unsigned char*out,uintptr_t target){
  memcpy(out,code,sizeof(code));memcpy(out+5,&target,8);return sizeof(code);
 }
 
-/* FP203: owned floor colliders cover native junction trims as well. Native
+/* Owned floor colliders cover native junction trims as well. Native
    prop selection expands spacing to fit its interval. Round the local budget
    upward to a spacing multiple so physical3D distance never exceeds the
    requested spacing, including short spans and leftover fractions. */

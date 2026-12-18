@@ -1,6 +1,6 @@
 -- Native-managed bridge surface props: width-specific, shared by every style.
--- FP214 axis trial: fixed half-length on X, width on Z.
--- Thickness, top height, spacing, classification and native lifecycle unchanged.
+-- Collider half-length is on X and deck width on Z. Native placement aligns
+-- the collider to the bridge surface. The corner module owns cosmetic fills.
 local Collision={}
 Collision.name='FP_Bridge_Collider_Small' -- Retain the existing prefab identity.
 Collision.Register=function(add)
@@ -73,6 +73,7 @@ function Corner.plan(a,b)
     end
     return plan
 end
+local Camera=require('FloatingPaths.Camera')
 local function ends(civil,rec,groups)
     if not rec.verified or civil:IsConnection(rec.entity)~=true then return end
     -- Resurfacing can keep the same connection ID and span coordinates.
@@ -132,7 +133,7 @@ local function desired(civil,records)
                 for i,v in ipairs(pieces) do
                     local name=a.prefix..'_'..v.size
                     local key=string.format('%s/%d/%s/%.5f/%.4f/%.4f/%.4f',id,i,name,v.yaw,a.x,a.y,a.z)
-                    want[key..stamp]={name=name,yaw=v.yaw,p=a,props=props,
+                    want[key..stamp]={name=name,yaw=v.yaw,size=v.size,p=a,props=props,
                         label=string.format('WB8Join_%.2f_%.2f_%.2f_%d',a.x,a.y,a.z,i):gsub('%.','p'):gsub('-','m')}
                 end
             end
@@ -159,8 +160,10 @@ local retired={}
 function Corner.reset()
     if next(active) then trace('world reset with active pieces') end
     active={};previous=nil;retired={}
+    Camera.clear()
 end
 local seenSources={}
+local publishedCameraCorners={}
 local function sync(records,source)
     if source and not seenSources[source] then
         seenSources[source]=true
@@ -243,11 +246,28 @@ local function sync(records,source)
             pending[label]=true
         end
     end
+    publishedCameraCorners={}
+    for key,w in pairs(want) do
+        if active[key] then
+            local p=w.p
+            publishedCameraCorners[key]={x=p.x,y=p.y,z=p.z,r=p.r,yaw=w.yaw,angle=math.rad(w.size),key=p.key}
+        end
+    end
 end
 function Corner.publish(records,source)
     local ok,err=pcall(sync,records,source)
     if not ok then trace('error '..tostring(err)) end
+    Camera.publish(records,ok and publishedCameraCorners or {})
+    if #records>0 then
+        local loaded,guest=pcall(require,'Components.Cameras.GuestCamera')
+        if not loaded then
+            cameraTrace('camera module unavailable')
+        elseif not Camera.install(guest,require('Vector3')) then
+            cameraTrace('camera method layout unavailable')
+        end
+    end
 end
+Corner.clearCamera=Camera.clear
 Collision.Corner=Corner
 
 return Collision

@@ -2,6 +2,11 @@
 #include <stdio.h>
 #include "../Shared/bridge_math.h"
 #include "../Dinosaur/dino_region_deck.h"
+static unsigned dino_region_permissions(const FPSpan *p,float x,float z,float slope,const float limits[3]){
+    float y;
+    return dino_region_inside(p,x,z,&y)?dino_region_grade(p,slope,limits):0;
+}
+
 int main(void){
  FPSpan deck={0,1,0,0,1,80,5};float y;
  float limits[]={.7f,.5f,.3f};

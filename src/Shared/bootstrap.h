@@ -6,11 +6,15 @@ static HMODULE own_module;
 static INIT_ONCE helper_once=INIT_ONCE_STATIC_INIT;
 static const char *startup_source="direct";
 static unsigned startup_runs;
-static int fp_bootstrap_retryable(void){
-    return !attached&&startup_runs<3&&startup_error==ERROR_NOT_ENOUGH_MEMORY&&
-           startup_stage&&!strcmp(startup_stage,"relay allocation");
+static int fp_transient_install_failure(void){
+    return startup_stage&&
+        ((startup_error==ERROR_NOT_ENOUGH_MEMORY&&!strcmp(startup_stage,"relay allocation"))||
+         (startup_error==ERROR_BUSY&&!strcmp(startup_stage,"hook threads busy")));
 }
-#include "private_shader_trial.h"
+static int fp_bootstrap_retryable(void){
+    return !attached&&startup_runs<3&&fp_transient_install_failure();
+}
+#include "bridge_materials.h"
 static INIT_ONCE private_material_once=INIT_ONCE_STATIC_INIT;
 static BOOL private_material_ready;
 #ifndef FP_PRIVATE_MATERIAL_INSTALL
@@ -38,14 +42,14 @@ static BOOL CALLBACK initialize_helper(PINIT_ONCE once,PVOID parameter,PVOID *co
     startup_runs++;
     int compatible=wb_initialize();
     char resolution[200];
-    snprintf(resolution,sizeof(resolution),"Working Bridges resolver: %s %s\r\n",compatible?"357 code, 38 data, 143 sites verified":"inactive",compatible?wb_layouts[wb_version].name:wb_reason);
+    snprintf(resolution,sizeof(resolution),"Working Bridges resolver: %s %s\r\n",compatible?"357 code, 38 data, 144 sites verified from profile":"inactive",compatible?wb_profile_name():wb_reason);
     failure_log_line(resolution);
     attached=compatible?FP_BOOTSTRAP_INSTALL():startup_failure("game version");
     char message[400];
-    if(attached)snprintf(message,sizeof(message),"Working Bridges 1.0: %u guarded sites attached;queries=%u;allocations=%u;allocator=VirtualAlloc2;relay=%llx;range=%llx-%llx;source=%s\r\n",FP_SITE_COUNT,startup_queries,startup_allocations,(unsigned long long)relay_address,(unsigned long long)relay_low,(unsigned long long)relay_high,relay_source);
-    else snprintf(message,sizeof(message),"Working Bridges 1.0: native initialization failed;stage=%s;error=%lu;queries=%u;allocations=%u;allocator=VirtualAlloc2;range=%llx-%llx;call sites untouched\r\n",startup_stage,(unsigned long)startup_error,startup_queries,startup_allocations,(unsigned long long)relay_low,(unsigned long long)relay_high);
+    if(attached)snprintf(message,sizeof(message),"Working Bridges 1.1: %u guarded sites attached;queries=%u;allocations=%u;allocator=VirtualAlloc2;relay=%llx;range=%llx-%llx;source=%s\r\n",FP_SITE_COUNT,startup_queries,startup_allocations,(unsigned long long)relay_address,(unsigned long long)relay_low,(unsigned long long)relay_high,relay_source);
+    else snprintf(message,sizeof(message),"Working Bridges 1.1: native initialization failed;stage=%s;error=%lu;queries=%u;allocations=%u;allocator=VirtualAlloc2;range=%llx-%llx;call sites untouched\r\n",startup_stage,(unsigned long)startup_error,startup_queries,startup_allocations,(unsigned long long)relay_low,(unsigned long long)relay_high);
     failure_log_line(message);
-    snprintf(message,sizeof(message),"Working Bridges 1.0: pid=%lu;bootstrap event=%s;attempt=%u;retryable=%u\r\n",(unsigned long)GetCurrentProcessId(),startup_source,startup_runs,fp_bootstrap_retryable()?1u:0u);
+    snprintf(message,sizeof(message),"Working Bridges 1.1: pid=%lu;bootstrap event=%s;attempt=%u;retryable=%u\r\n",(unsigned long)GetCurrentProcessId(),startup_source,startup_runs,fp_bootstrap_retryable()?1u:0u);
     failure_log_line(message);
     /* A relay-allocation failure has not patched any call site. Let the
        second distinct frontend event retry InitOnce;other failures stay sealed. */
@@ -104,7 +108,7 @@ __declspec(dllexport) int FP_PrepareRelay(void *state){
     BOOL ok=InitOnceExecuteOnce(&prepare_relay_once,prepare_relay_callback,(PVOID)base,NULL);
     if(!ok)saved=GetLastError();
     char message[280];
-    snprintf(message,sizeof(message),"Working Bridges 1.0: early relay reservation=%s;error=%lu;hooks remain inactive;range=%llx-%llx\r\n",
+    snprintf(message,sizeof(message),"Working Bridges 1.1: early relay reservation=%s;error=%lu;hooks remain inactive;range=%llx-%llx\r\n",
              ok?"ready":"unavailable",(unsigned long)saved,(unsigned long long)relay_low,(unsigned long long)relay_high);
     failure_log_line(message);
     return ok?1:0;
@@ -123,7 +127,7 @@ __declspec(dllexport) int FP_RetryFromMenu(void *state){
     if(atomic_load(&water_world_active)||span_count||manual_attempts>=8)return 0;
     if(!TryAcquireSRWLockExclusive(&manual_lock))return 0;
     int result=0;
-    if(!attached&&(!startup_runs||(startup_error==ERROR_NOT_ENOUGH_MEMORY&&startup_stage&&!strcmp(startup_stage,"relay allocation")))){
+    if(!attached&&(!startup_runs||fp_transient_install_failure())){
         manual_attempts++;
         if(startup_runs){InitOnceInitialize(&helper_once);startup_runs=0;}
         result=fp_initialize_from(state,"manual-F8-main-menu");
@@ -142,14 +146,14 @@ static BOOL auto_clock_started;
 __declspec(dllexport) int FP_AutoRetryFromMenu(void *state){
     if(attached)return 1;
     if(atomic_load(&water_world_active)||span_count||auto_attempts>=12)return 0;
-    if(startup_runs&&!(startup_error==ERROR_NOT_ENOUGH_MEMORY&&startup_stage&&!strcmp(startup_stage,"relay allocation")))return 0;
+    if(startup_runs&&!fp_transient_install_failure())return 0;
     ULONGLONG now=FP_MENU_CLOCK();
     if(!auto_clock_started){auto_clock_started=TRUE;auto_next=now+2000;return 2;}
     if(now<auto_next)return 2;
     if(!TryAcquireSRWLockExclusive(&manual_lock))return 2;
     int result=0;
     if(!attached&&!atomic_load(&water_world_active)&&!span_count&&auto_attempts<12&&
-       (!startup_runs||(startup_error==ERROR_NOT_ENOUGH_MEMORY&&startup_stage&&!strcmp(startup_stage,"relay allocation")))){
+       (!startup_runs||fp_transient_install_failure())){
         auto_attempts++;auto_next=now+2000;
         if(startup_runs){InitOnceInitialize(&helper_once);startup_runs=0;}
         result=fp_initialize_from(state,"automatic-main-menu");

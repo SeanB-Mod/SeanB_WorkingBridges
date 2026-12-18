@@ -52,9 +52,6 @@ static void dino_dispatch_bank_position(void *dispatcher,const void *registry_co
                                     *dino_bank_grid_index,*dino_bank_terrain_index))return;
     atomic_store(&dino_scheduler_grid,(uintptr_t)terrain.grid);
     atomic_store(&dino_terrain_ready,1);
-#ifdef FP_DINO_NARROW_STRIP_TRIAL
-    dino_refresh_strip_banks(&terrain);
-#endif
     dino_sample_admissions(&terrain);
     dino_request_native_exit(dispatcher,&terrain);
     dino_poll_crossing_candidate(dispatcher,&terrain);

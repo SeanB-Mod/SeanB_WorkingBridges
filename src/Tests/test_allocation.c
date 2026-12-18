@@ -34,10 +34,10 @@ static void verify(uintptr_t base,unsigned char *r){
             uintptr_t target=0;
             assert(!memcmp((void*)dest,absolute_jump,6));
             memcpy(&target,(void*)(dest+6),8);
-            assert(target==(uintptr_t)(r+relay_offsets[i]));
+            assert(target==(uintptr_t)(r+fp_relay_offset(i)));
             MEMORY_BASIC_INFORMATION m;
             assert(VirtualQuery((void*)dest,&m,sizeof(m))&&m.Protect==PAGE_EXECUTE_READ);
-        }else assert(dest==(uintptr_t)(r+relay_offsets[i]));
+        }else assert(dest==(uintptr_t)(r+fp_relay_offset(i)));
     }
     if(relay_groups[0]&&relay_groups[1])assert(used[0]&&used[1]);
     free_guest_relay(r);

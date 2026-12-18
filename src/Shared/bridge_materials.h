@@ -128,7 +128,7 @@ static const char *fp_fx_register(HMODULE module){
 }
 static BOOL fp_private_shader_trial(HMODULE module){
     const char *status=fp_fx_register(module);char line[240];
-    snprintf(line,sizeof(line),"Working Bridges 1.0: private materials: %s;effects=%llu;families=%llu->%llu;thread=%lu\r\n",status,
+    snprintf(line,sizeof(line),"Working Bridges 1.1: private materials: %s;effects=%llu;families=%llu->%llu;thread=%lu\r\n",status,
              (unsigned long long)fp_fx_retained.count,(unsigned long long)fp_fx_family_before,(unsigned long long)fp_fx_family_after,(unsigned long)GetCurrentThreadId());
     failure_log_line(line);
     return !strcmp(status,"registered private bridge material family");

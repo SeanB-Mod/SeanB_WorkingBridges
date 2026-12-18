@@ -116,45 +116,12 @@ static atomic_uint_fast64_t dino_command_serial;
 static _Atomic uintptr_t dino_scheduler_grid;
 static atomic_uint dino_terrain_ready,dino_admissions_waiting;
 
-static atomic_uint dino_strip_profiles;
-static _Atomic uintptr_t dino_strip_query_grids[14];
-static SRWLOCK dino_strip_lock=SRWLOCK_INIT;
-static unsigned dino_strip_generation,dino_strip_world;
-static unsigned char dino_strip_banks[sizeof(((FPSpanSnapshot *)0)->spans)/sizeof(FPSpan)];
-
-static void dino_refresh_strip_banks(FPDinosaurTerrainView *terrain){
-    const FPSpanSnapshot *snapshot=cached_spans();
-    unsigned world=atomic_load(&dino_route_stop_world);
-    unsigned generation=snapshot->generation;
-    if(!atomic_load(&dino_strip_profiles)||!snapshot->count||
-       !TryAcquireSRWLockShared(&dino_strip_lock))return;
-    int current=dino_strip_generation==generation&&dino_strip_world==world;
-    ReleaseSRWLockShared(&dino_strip_lock);
-    if(current)return;
-
-    /* Native terrain callbacks can trigger cost generation. Do not call
-       them while holding the lock used by that cost callback. */
-    unsigned char verified[sizeof(dino_strip_banks)]={0};
-    for(unsigned i=0;i<snapshot->count;i++){
-        FPDinosaurBankExit banks[2];
-        verified[i]=dinosaur_bank_exits(&snapshot->spans[i],dinosaur_dry_bank_y,terrain,banks)==2;
-    }
-    if(world!=atomic_load(&dino_route_stop_world)||generation!=atomic_load(&span_generation)||
-       !TryAcquireSRWLockExclusive(&dino_strip_lock))return;
-    memcpy(dino_strip_banks,verified,sizeof(verified));
-    dino_strip_generation=generation;
-    dino_strip_world=world;
-    ReleaseSRWLockExclusive(&dino_strip_lock);
-}
-
 static void dino_reset_route_stops(void){
     AcquireSRWLockExclusive(&dino_route_stop_lock);
     atomic_fetch_add(&dino_route_stop_world,1);
     atomic_store(&dino_route_dispatch_ready,0);
     atomic_store(&dino_observe_detour_pose,0);
     atomic_store(&dino_scheduler_grid,0);
-    atomic_store(&dino_strip_profiles,0);
-    for(unsigned i=0;i<14;i++)atomic_store(&dino_strip_query_grids[i],0);
     atomic_store(&dino_terrain_ready,0);
     memset(dino_route_stops,0,sizeof(dino_route_stops));
     memset(dino_moves,0,sizeof(dino_moves));

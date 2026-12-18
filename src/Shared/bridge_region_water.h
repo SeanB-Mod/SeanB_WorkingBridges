@@ -193,8 +193,6 @@ static uintptr_t regional_build(uintptr_t a,uintptr_t b,uintptr_t handle,uintptr
 }
 
 static void reset_bridge_water_world(int active){
-    atomic_store(&vehicle_water_promotions,0);atomic_store(&water_depth_sample_ready,0);
-    for(unsigned i=0;i<8;i++){atomic_store(&vehicle_water_reasons[i],0);atomic_store(&vehicle_water_stage[i],0);atomic_store(&vehicle_water_published[i],0);}
 
     AcquireSRWLockExclusive(&water_grid_lock);
     atomic_store(&water_world_active,(unsigned)active);

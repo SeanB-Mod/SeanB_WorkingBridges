@@ -2,9 +2,6 @@
    Neither staging nor published flags are directly written. A permitted bridge
    comparison follows native JBE, retaining bit28; other water/obstacle bits stay. */
 static PRUNTIME_FUNCTION vehicle_water_depth_table;
-static int water_depth_reason(unsigned reason,uint32_t flags){
- if(atomic_fetch_add_explicit(&vehicle_water_reasons[reason],1,memory_order_relaxed)==0)atomic_store(&vehicle_water_stage[reason],flags);return 0;
-}
 /* Native163caf0 uses bounds in CELLS: (endX-startX)<<4 is the
    tile-major row length. The task stride at+08 is measured in TILES.
    Raster origin is bounds minimum plus the signed image offset. */
@@ -19,20 +16,7 @@ static int water_depth_worker_geometry(void*context,FPSurveyGrid*g){
  if(ox< -100000||ox>100000||oz< -100000||oz>100000)return 0;
  *g=(FPSurveyGrid){(unsigned)(width/16),(unsigned)(height/16),1,(float)ox,(float)oz,0};return 1;
 }
-/* Vehicle centre clearance, not collider/guest width. Captured Ranger wheel
-   track is about1.73m; a1m centre inset keeps the outer tyre on the visible deck.
-   Restricts only our deep-water eligibility exception. Stock dry routing stays. */
-#define FP_VEHICLE_DECK_INSET 1.0f
-static int vehicle_water_centre_height(const FPSpan*p,float x,float z,float*deck){
- float dx=p->bx-p->ax,dz=p->bz-p->az,l2=dx*dx+dz*dz,radius=p->half_width-FP_VEHICLE_DECK_INSET;
- if(!isfinite(l2)||l2<.25f||!isfinite(radius)||radius<.5f)return 0;
- float t=fminf(1.f,fmaxf(0.f,((x-p->ax)*dx+(z-p->az)*dz)/l2));
- float ex=x-p->ax-t*dx,ez=z-p->az-t*dz;
- if(!isfinite(ex)||!isfinite(ez)||ex*ex+ez*ez>radius*radius)return 0;
- *deck=p->ay+t*(p->by-p->ay);return isfinite(*deck);
-}
 static int permit_vehicle_water_depth(const int*pixel,void*context,unsigned index,float depth,float floor_height){
-#ifdef FP_DINO_REGION_DECK
  /* Use the worker's local lattice even during partial rebuilds. The extracted
     water surface must be below the actual deck. Bit 28 is shared. */
  if(!atomic_load(&water_world_active)||!pixel||!isfinite(depth)||depth<=1.1f||!isfinite(floor_height))return 0;
@@ -51,38 +35,6 @@ static int permit_vehicle_water_depth(const int*pixel,void*context,unsigned inde
     }
  }
  return 0;
-#else
- if(FP_HYBRID_STOCK_GROUND)return 0;
- if(!pixel||!isfinite(depth)||!isfinite(floor_height)||depth<=1.1000001f)return water_depth_reason(0,0);
- unsigned expected=0;if(atomic_compare_exchange_strong(&water_depth_sample_ready,&expected,1)){
-  water_depth_sample_x=pixel[0];water_depth_sample_z=pixel[1];water_depth_sample_index=index;water_depth_sample_depth=depth;water_depth_sample_floor=floor_height;atomic_store_explicit(&water_depth_sample_ready,2,memory_order_release);
- }
- FPSurveyGrid g;uintptr_t records=0;if(!bridge_water_context(&g,&records)){
-  if(!water_depth_worker_geometry(context,&g))return water_depth_reason(1,0);
-  water_depth_reason(7,0); /* Cold worker context used, not a permission by itself. */
- }
- (void)records;
- /* The native raster coordinates include the signed lattice origin. Resolve
-    local cells, then require an exact round trip to the caller's tiled index. */
- double origin_x=(double)g.ox/g.step,origin_z=(double)g.oz/g.step;
- double ix=round(origin_x),iz=round(origin_z),cx=(double)pixel[0]-ix,cz=(double)pixel[1]-iz;
- if(!isfinite(origin_x)||!isfinite(origin_z)||fabs(origin_x-ix)>.0001||fabs(origin_z-iz)>.0001||cx<0||cz<0||cx>=g.nx*16.0||cz>=g.nz*16.0||!readable(context,0x68)||(uint64_t)index>=(uint64_t)g.nx*g.nz*256u)return water_depth_reason(2,0);
- unsigned x=(unsigned)cx,z=(unsigned)cz;
- uint64_t reconstructed=((uint64_t)(z>>4)*g.nx+(x>>4))*256+(z&15)*16+(x&15);
- if(reconstructed!=index)return water_depth_reason(2,0);
- uintptr_t view=read_pointer(context,0x60);if(!readable((void*)view,16))return water_depth_reason(2,0);
- uintptr_t words=read_pointer((void*)view,8);if(index>(UINTPTR_MAX-words)/4||!readable((void*)(words+index*4),4))return water_depth_reason(2,0);
- uint32_t f=read_u32((void*)(words+index*4),0);
- /* This water pass precedes path/general eligibility classification on load.
-    Do not require those future bits here. The native JBE only sets bit28;
-    final vehicle routing still independently requires general bit0/bit12. */
- float wx=g.ox+(x+.5f)*g.step,wz=g.oz+(z+.5f)*g.step,water=depth+floor_height;
- if(!isfinite(wx)||!isfinite(wz)||!isfinite(water))return water_depth_reason(2,f);
- const FPSpanSnapshot*sp=cached_spans();int inside=0;
- for(unsigned i=0;i<sp->count;i++){float deck;if(vehicle_water_centre_height(&sp->spans[i],wx,wz,&deck)){
-  inside=1;if(deck>water+.10f){atomic_fetch_add_explicit(&vehicle_water_promotions,1,memory_order_relaxed);water_depth_reason(6,f);return 1;}}}
- return water_depth_reason(inside?5:4,f);
-#endif
 }
 static size_t emit_vehicle_water_depth(unsigned char*p,uintptr_t target,uintptr_t threshold){
  size_t n=0;const unsigned char pro[]={0x48,0x81,0xec,0xc8,0,0,0};memcpy(p+n,pro,7);n+=7;

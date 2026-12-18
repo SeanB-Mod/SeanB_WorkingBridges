@@ -29,8 +29,15 @@ static int fpnf_control_command(const char*value);
 static void bridge_annotation(const char *key,const char *value){
     /* Diagnostic only. Keep gameplay and other development logging unchanged. */
     if(key&&!strcmp(key,"WorkingBridges/Corner8")){
-        static atomic_uint messages;
-        if(value&&atomic_fetch_add(&messages,1)<220){
+        /* Keep separate budgets for rendered corners, junction validation
+           and first-person movement so active construction cannot suppress
+           the other useful release diagnostics. */
+        static atomic_uint messages[3];
+        if(!value)return;
+        const unsigned channel=!strncmp(value,"first-person ",13)?2:
+            (!strncmp(value,"junction ",9)?1:0);
+        const unsigned limits[3]={150,120,64};
+        if(atomic_fetch_add(&messages[channel],1)<limits[channel]){
             char line[512];
             snprintf(line,sizeof(line),"Corner8 %llu %.440s\r\n",(unsigned long long)GetTickCount64(),value);
             failure_log_line(line);

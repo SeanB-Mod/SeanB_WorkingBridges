@@ -12,9 +12,10 @@ $env:ZIG_GLOBAL_CACHE_DIR = Join-Path $q 'zig-global'
 $env:ZIG_LOCAL_CACHE_DIR = Join-Path $q 'zig-local'
 $flags = @('-lbcrypt','-DFP_DINOSAUR_WATER_ROUTE_PROBE=1', '-DFP_DINO_REGION_DECK=1', '-DFP_DINO_JOINT_DECK=1', '-DFP_DINO_DECK_ANIMATION=1', '-Werror=format')
 
+$nativeSources = @('Shared/resolver.c','Shared/patch_transaction.c')
 Push-Location (Join-Path $PSScriptRoot 'src')
 try {
-    & $Zig cc -std=c11 -O2 @flags Tests/test_update.c -o ../out/test_update.exe
+    & $Zig cc -std=c11 -O2 @flags Tests/test_update.c @nativeSources -o ../out/test_update.exe
     if ($LASTEXITCODE) { throw 'preflight compile failed' }
     if ($GameExe) {
         & ../out/test_update.exe $game 1.6.4
@@ -28,22 +29,25 @@ try {
             if ($LASTEXITCODE) { throw "preflight $ver failed $LASTEXITCODE" }
         }
     }
-    foreach ($t in 'test_ranger_capacity','test_native_exit','test_dino_depth','test_region_deck') {
-        & $Zig cc -std=c11 -O2 -UNDEBUG "Tests/$t.c" -o "../out/$t.exe"
+    foreach ($t in 'test_ranger_capacity','test_native_exit','test_dino_depth','test_region_deck','test_patch_transaction') {
+        $sources = @()
+        if ($t -eq 'test_dino_depth') {$sources = @('Shared/resolver.c','-lbcrypt')}
+        if ($t -eq 'test_patch_transaction') {$sources = @('Shared/patch_transaction.c')}
+        & $Zig cc -std=c11 -O2 -UNDEBUG "Tests/$t.c" @sources -o "../out/$t.exe"
         if ($LASTEXITCODE) { throw "$t compile failed" }
         & "../out/$t.exe"
         if ($LASTEXITCODE) { throw "$t failed" }
         Write-Output "$t passed"
     }
-    & $Zig cc -std=c11 -O2 -UNDEBUG @flags Tests/test_crowd_turn.c -o ../out/test_crowd_turn.exe
+    & $Zig cc -std=c11 -O2 -UNDEBUG @flags Tests/test_crowd_turn.c @nativeSources -o ../out/test_crowd_turn.exe
     if ($LASTEXITCODE) { throw 'turn compile failed' }
     & ../out/test_crowd_turn.exe
     if ($LASTEXITCODE) { throw 'turn test failed' }
-    & $Zig cc -std=c11 -O2 -UNDEBUG @flags Tests/test_allocation.c -o ../out/test_allocation.exe
+    & $Zig cc -std=c11 -O2 -UNDEBUG @flags Tests/test_allocation.c @nativeSources -o ../out/test_allocation.exe
     if ($LASTEXITCODE) { throw 'allocator compile failed' }
     & ../out/test_allocation.exe
     if ($LASTEXITCODE) { throw "allocator test failed $LASTEXITCODE" }
-    & $Zig cc -std=c11 -O2 @flags -shared guest_height.c -o ../out/FloatingPathsGuestHeight.dll
+    & $Zig cc -std=c11 -O2 @flags -shared guest_height.c @nativeSources -o ../out/FloatingPathsGuestHeight.dll
     if ($LASTEXITCODE) { throw 'build failed' }
     (Get-FileHash ../out/FloatingPathsGuestHeight.dll).Hash
 } finally {

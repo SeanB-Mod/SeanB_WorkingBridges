@@ -197,6 +197,7 @@ static float test_floor(void *ctx,float x,float z){return *(float*)ctx;}
 enum { FP_DINO_EDGE_PROBE_POINTS=5 };
 #include "../Dinosaur/dinosaur_exit_admission.h"
 #include "../Dinosaur/dinosaur_water_detour.h"
+#include "Fixtures/dinosaur_detour_cases.h"
 #include "../Dinosaur/dinosaur_native_exit.h"
 static float exit_floor(void *ctx,float x,float z){
     return x<=-1.5f || x>=22 ? *(float *)ctx : -20;

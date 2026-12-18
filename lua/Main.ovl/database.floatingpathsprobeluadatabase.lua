@@ -1,5 +1,5 @@
--- Prototype: send ordinary straight guest-path endpoints directly to the
--- native guest-height helper. No Lua filesystem access is needed.
+-- Shared bridge lifecycle database. Tracks committed spans, publishes geometry
+-- to actor support and restores native connections when loading a park.
 local global = _G
 local api, require, pcall = global.api, global.require, global.pcall
 local string, math, tostring, tonumber = global.string, global.math, global.tostring, global.tonumber
@@ -947,6 +947,7 @@ Probe.OnWorldActivation=function()
     if not ok then persistenceLog('activation-error',err) end
 end
 Probe.OnWorldDeactivation=function()
+    if cornerOwner and cornerOwner.clearCamera then cornerOwner.clearCamera() end
     if loadRefreshAudit then loadRefreshAudit.CancelBridgeRefresh();loadRefreshAudit=nil end
     stopConnectivityCapture()
     pendingReplacementNeighbours=nil;handoffAudit=nil

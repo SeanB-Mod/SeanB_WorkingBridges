@@ -1,7 +1,8 @@
-/* Native DLL entry point. The subsystem headers share file-local state in this
-   translation unit. Keep their declaration order when moving implementations.
-   Shared owns span data and executable checks. Actor-specific callbacks live
-   under Guest, Vehicle and Dinosaur. Tests compile separately. */
+/* Native actor integration and DLL entry point. The actor callback headers
+   retain their ordered shared state and ABI dependencies in this unit.
+   Executable compatibility and patch transactions are compiled separately.
+   Shared owns spans and the installer; Guest, Vehicle and Dinosaur own
+   their actor-specific state and callbacks. */
 #ifndef FP_PLACEMENT_DIAGNOSTICS
 #define FP_PLACEMENT_DIAGNOSTICS 0
 #endif
@@ -37,8 +38,8 @@ static int startup_failure(const char *stage){startup_stage=stage;startup_error=
 static volatile LONG first_height_logged;
 static volatile LONG span_log_tick;
 
-/* Working Bridges 1.0 writes startup failures only. Development builds
-   can opt into the full log and explicit panel captures. */
+/* Release logging includes startup outcomes and bounded bridge diagnostics.
+   Detailed placement and development traces are optional compile-time flags. */
 #ifndef FP_DEVELOPMENT_LOGS
 #define FP_DEVELOPMENT_LOGS 0
 #endif
@@ -65,20 +66,14 @@ static void fphv_release_relay(void);
 #include "Guest/guest_route_support.h"
 #include "Guest/guest_deck_continuity.h"
 #include "Guest/guest_bank_planner.h"
-#include "Guest/guest_transit_trial.h"
+#include "Guest/guest_transit.h"
 #include "Guest/guest_exit_layout.h"
-#include "Guest/guest_exit_trial.h"
-#include "Guest/guest_step_trial.h"
-static _Atomic unsigned water_depth_sample_ready;
-static int water_depth_sample_x,water_depth_sample_z;
-static unsigned water_depth_sample_index;
-static float water_depth_sample_depth,water_depth_sample_floor;
-static _Atomic unsigned vehicle_water_promotions;
-static _Atomic unsigned vehicle_water_reasons[8],vehicle_water_stage[8],vehicle_water_published[8];
+#include "Guest/guest_bank_exit.h"
+#include "Guest/guest_pending_step.h"
 #include "Shared/navigation_probe.h"
 #include "Guest/guest_context_relay.h"
 static void ranger_grid_update(void *grid);
-#include "Shared/bridge_water_trial.h"
+#include "Shared/bridge_region_water.h"
 #include "Shared/cost_observer.h"
 #include "Vehicle/vehicle_cost_evidence.h"
 #include "Vehicle/ranger_observer.h"
@@ -86,8 +81,8 @@ static void ranger_grid_update(void *grid);
 #include "Shared/regional_reach_probe.h"
 #include "Shared/regional_graph_probe.h"
 #include "Guest/guest_wide_capture.h"
-#include "Vehicle/vehicle_height_probe.h"
-#include "Dinosaur/dinosaur_height_probe.h"
+#include "Vehicle/vehicle_height_diagnostics.h"
+#include "Dinosaur/dinosaur_height_support.h"
 #include "Dinosaur/dinosaur_deck_contact.h"
 #define FP_DINOSAUR_DECK_CONTACT 1
 #include "Dinosaur/dinosaur_world.h"
@@ -96,29 +91,31 @@ static void ranger_grid_update(void *grid);
 #include "Dinosaur/dinosaur_deck_animation.h"
 #endif
 #include "Shared/pose_relay.h"
-#include "Vehicle/vehicle_combined_probe.h"
+#include "Vehicle/vehicle_physical_context.h"
 static _Atomic unsigned nature_world_epoch;
 #include "Vehicle/vehicle_route_height.h"
 static int fpnf_native_read(void*ctx,uintptr_t source,void*out,size_t length);
 #include "Vehicle/vehicle_actual_curve.h"
 #include "Vehicle/vehicle_body_probe.h"
-#include "Vehicle/vehicle_wheel_trial.h"
-#include "Shared/nav_trial.h"
+#include "Vehicle/vehicle_wheel_support.h"
+#include "Shared/bridge_navigation_cost.h"
 #include "Shared/obstacle_observer.h"
 #include "Vehicle/vehicle_obstruction_floor.h"
-#include "Shared/bridge_nature_trial.h"
-#include "Shared/bridge_scenery_trial.h"
+#include "Shared/bridge_nature_clearance.h"
+#include "Shared/bridge_scenery_clearance.h"
 #include "Guest/guest_route_trace.h"
 #include "Shared/bridge_prop_surface.h"
 #include "Vehicle/vehicle_final_gate.h"
 #include "Vehicle/vehicle_clearance.h"
 #include "Vehicle/vehicle_shortcut.h"
-#include "Vehicle/vehicle_slope_trial.h"
+#include "Vehicle/vehicle_slope_support.h"
 #include "Vehicle/vehicle_water_depth.h"
 #include "Vehicle/vehicle_route_capture.h"
 static unsigned char *relay_groups[2];
 static void release_relay_groups(void);
-#include "Shared/source_slope_trial.h"
+#include "Guest/guest_source_access.h"
+#include "Shared/source_slope_support.h"
+#include "Shared/Installation/relay_cleanup.h"
 #include "Vehicle/hybrid_vehicle_runtime.h"
 #ifdef FP_DINOSAUR_WATER_ROUTE_PROBE
 static FPGAPI dino_reach_ground_api(void){return fpg_native_api(&fphv_ground_native);}

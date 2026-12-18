@@ -9,9 +9,13 @@ static size_t fphv_emit_request(unsigned char*out,uintptr_t function){
  const unsigned char code[]={0x48,0x83,0xec,0x48,0x4c,0x89,0x74,0x24,0x30,0x48,0x89,0x74,0x24,0x38,0x48,0x8d,0x44,0x24,0x30,0x48,0x89,0x44,0x24,0x20,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xd0,0x48,0x83,0xc4,0x48,0xc3};
  memcpy(out,code,sizeof(code));memcpy(out+26,&function,8);return sizeof(code);
 }
-static int fphv_register_relays(unsigned char*page,uintptr_t base){
+static int fphv_layout_valid(uintptr_t base){
  for(unsigned i=0;i<sizeof(fphv_guards)/sizeof(fphv_guards[0]);i++)if(memcmp((void*)(base+fphv_guards[i].rva),fphv_guards[i].bytes,fphv_guards[i].size))return 0;
  if(read_pointer((void*)(base+wb_refs[383]),0x88)!=base+wb_refs[241]||read_pointer((void*)(base+wb_refs[383]),0x90)!=base+wb_refs[240]||read_pointer((void*)(base+wb_refs[383]),0x78)!=base+wb_refs[239]||read_pointer((void*)(base+wb_refs[384]),0)!=base+wb_refs[234])return 0;
+ return 1;
+}
+static int fphv_register_relays(unsigned char*page,uintptr_t base){
+ if(!fphv_layout_valid(base))return 0;
  fpg_native_validate=(FPGEngineValidate)(base+wb_refs[270]);
  fphv_begin_original=(void(*)(void*,void*))(base+wb_refs[245]);
  fphv_index=(FPHVIndex)(base+wb_refs[29]);fphv_register=(FPNativeRegisterNotify)(base+wb_refs[203]);fphv_original_callback=(FPHVCallback)(base+wb_refs[234]);fphv_clear=(FPHVCommand)(base+wb_refs[202]);

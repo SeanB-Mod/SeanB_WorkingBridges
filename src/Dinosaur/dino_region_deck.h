@@ -49,9 +49,5 @@ static unsigned dino_region_grade(const FPSpan *p,float slope,const float limits
             mask|=0x20u<<n;
     return mask;
 }
-static unsigned dino_region_permissions(const FPSpan *p,float x,float z,float slope,const float limits[3]){
-    float y;
-    return dino_region_inside(p,x,z,&y)?dino_region_grade(p,slope,limits):0;
-}
 
 #endif

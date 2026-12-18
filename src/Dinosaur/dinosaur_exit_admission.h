@@ -73,13 +73,6 @@ static int dino_exit_current(const FPDinoAdmission *q,uint64_t command,DWORD now
            now-q->checked<FP_DINO_EXIT_MEMORY_MS;
 }
 
-/* Terrain samples use the registry grid. Route queries may use a separate
-   navigation grid only when both movement owners identify that same grid. */
-static int dino_plan_grid_matches(uintptr_t route,uintptr_t terrain,
-                                  uintptr_t dispatcher_grid,uintptr_t publisher_grid){
-    return route&&terrain&&(route==terrain||(route==dispatcher_grid&&route==publisher_grid));
-}
-
 /* A prepared vector is a proposal. The live cursor still requires a
    fresh approval before it can consume the first off-deck waypoint. */
 static int dino_exit_permitted(int preparing,int safe,int pending,int rejected){

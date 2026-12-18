@@ -1,7 +1,7 @@
 #include "dinosaur_water_goals.h"
 #ifdef FP_DINOSAUR_WATER_ROUTE_PROBE
 static int dinosaur_goal_position(void *manager,uint64_t id,float position[3]);
-#include "dinosaur_water_route_probe.h"
+#include "dinosaur_navigation_runtime.h"
 #endif
 
 typedef unsigned char (*FPDinosaurAction)(void *,const void *,const void *);

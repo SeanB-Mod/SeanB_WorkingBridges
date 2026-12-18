@@ -5,7 +5,8 @@ typedef struct { float ax,ay,az,bx,by,bz,half_width; } FPSpan;
 #define FP_GUEST_EDGE_ALLOWANCE 0.75f
 /* Allow small pose variation at deck level, never a lift from a lower route. */
 #define FP_DINOSAUR_SUPPORT_TOLERANCE 0.20f
-/* Rounded XZ footprint; prototype does not distinguish stacked routes. */
+/* Rounded XZ footprint for height support. Native route ownership and the
+   caller select the appropriate span when decks overlap. */
 static int fp_span_height_with_padding(const FPSpan *s,float x,float z,float ground,float padding,float *height) {
     float dx=s->bx-s->ax,dz=s->bz-s->az,l2=dx*dx+dz*dz;
     if (!isfinite(l2)||l2<0.25f||!isfinite(x)||!isfinite(z)||

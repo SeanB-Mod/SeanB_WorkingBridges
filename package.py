@@ -32,10 +32,20 @@ def repack(source, dest):
 
     scripts = {p.name: p.read_bytes() for p in (ROOT / "lua" / source.name).glob("*.lua")}
     ovl = read(source)
-    if not scripts or {k for k in ovl.loaders if k.endswith(".lua")} != set(scripts):
+    existing = {k for k in ovl.loaders if k.endswith(".lua")}
+    missing = set(scripts) - existing
+    # 1.0 and the initial 1.1 packages embedded the camera module in the
+    # collision module. New source packs give it its own Lua entry.
+    allowed_additions = {"floatingpaths.camera.lua"} if source.name == "Main.ovl" else set()
+    if not scripts or existing - set(scripts) or missing - allowed_additions:
         raise ValueError(f"Incompatible Lua entries in {source}")
     expected = payloads(ovl)
-    changed = False
+    changed = bool(missing)
+    for name in sorted(missing):
+        path = ROOT / "lua" / source.name / name
+        entry = ovl.create_file(str(path), name)
+        ovl.register_loader(entry)
+        expected[name] = [hashlib.sha256(scripts[name]).hexdigest()]
     for name, data in scripts.items():
         entry = ovl.loaders[name]
         if bytes(entry.data_entry.buffer_datas[0]) == data:
@@ -77,7 +87,7 @@ def main():
             shutil.copyfile(source / name, dest)
     shutil.copyfile(OUT / DLL, target / DLL)
     shutil.copyfile(ROOT / "Manifest.xml", target / "Manifest.xml")
-    archive = OUT / (MOD + "-1.0.zip")
+    archive = OUT / (MOD + "-1.1.zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for name in (*ASSETS, DLL, "Manifest.xml"):
             z.write(target / name, MOD + "/" + name)
