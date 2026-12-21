@@ -1,8 +1,7 @@
 /* Refresh connected spans and join a supported deck from the current position. */
 static int fphv_span_equal(const FPSpan*,const FPSpan*);
-static int fphv_refresh_decks(FPHVActor*a){
- FPHVProofSet proof;AcquireSRWLockShared(&fphv_proof_lock);proof=fphv_proofs;ReleaseSRWLockShared(&fphv_proof_lock);
- if(!proof.valid||proof.grid!=a->grid||proof.native_revision!=a->native_revision||proof.epoch!=a->epoch||proof.world!=a->world||proof.revision!=a->identity.revision){
+static int fphv_refresh_locked(FPHVActor*a,const FPHVProofSet *proof){
+ if(!proof->valid||proof->grid!=a->grid||proof->native_revision!=a->native_revision||proof->epoch!=a->epoch||proof->world!=a->world||proof->revision!=a->identity.revision){
   for(unsigned i=0;i<a->bridges;i++)if(a->bridge[i].edge.state!=FPH_UNKNOWN){a->bridge[i].edge.state=FPH_UNKNOWN;fps_bridge_proof(&a->session,a->bridge[i].edge.id,a->identity,FPH_UNKNOWN);}
   /* Let the first stock start-to-goal check answer before requesting costly
      bridge physics for a trip which may never need any bridge. */
@@ -13,12 +12,12 @@ static int fphv_refresh_decks(FPHVActor*a){
  }
  for(unsigned i=0;i<a->bridges;i++){
   FPHVBridge*b=&a->bridge[i];const FPHVProof*p=NULL;
-  for(unsigned j=0;j<proof.count;j++)if(fphv_span_equal(&b->span,&proof.proof[j].span)){if(p)return -1;p=&proof.proof[j];}
+  for(unsigned j=0;j<proof->count;j++)if(fphv_span_equal(&b->span,&proof->proof[j].span)){if(p)return -1;p=&proof->proof[j];}
   if(!p)return -1;
   /* Split-on-deck starts share the same physical span; any changed bank
      height will fail the ordinary body/connector support guard before input. */
   unsigned state=p->state;unsigned bi=(unsigned)(b-a->bridge);const FPHVBridge*shape=a->lane_portals[bi]?&a->lane_original[bi]:b;
-  if(a->lane_portals[bi]){unsigned pi=(unsigned)(p-proof.proof);if(proof.lane[pi].state!=2||!proof.lane[pi].continuous)state=FPH_BLOCKED;}
+  if(a->lane_portals[bi]){unsigned pi=(unsigned)(p-proof->proof);if(proof->lane[pi].state!=2||!proof->lane[pi].continuous)state=FPH_BLOCKED;}
   const FPSpan*sp=&b->span;double dx=sp->bx-sp->ax,dz=sp->bz-sp->az,len=hypot(dx,dz);if(len<.5)return -1;
   double x[2]={sp->ax-p->extend[0]*2.5*dx/len,sp->bx+p->extend[1]*2.5*dx/len},z[2]={sp->az-p->extend[0]*2.5*dz/len,sp->bz+p->extend[1]*2.5*dz/len};
   FPHNode ends[2]={shape->edge.a,shape->edge.b};
@@ -28,8 +27,17 @@ static int fphv_refresh_decks(FPHVActor*a){
  unsigned needed=a->session.node_count&&!a->session.ground_eligible[0];
  if(a->planned)for(unsigned j=a->owner.index;j<a->owner.plan.count;j++)if(a->owner.plan.leg[j].kind==FPH_DECK){needed=1;break;}
  for(unsigned i=0;!needed&&i<a->session.ground_count;i++)if(a->session.ground[i].from==1&&a->session.ground[i].to==2&&a->session.ground[i].state==FPH_BLOCKED)needed=1;
- if(needed)fphv_background_refresh(&proof);
+ if(needed&&proof->observed_at&&FPHV_NOW()>proof->observed_at+5000){
+  atomic_store(&fphv_proof_background,1);atomic_store(&fphv_proof_needed,1);
+ }
  atomic_store(&a->proof_waiting,0);return 1;
+}
+/* Only numeric comparisons and atomic flags run under this read lock. */
+static int fphv_refresh_decks(FPHVActor*a){
+ AcquireSRWLockShared(&fphv_proof_lock);
+ int result=fphv_refresh_locked(a,&fphv_proofs);
+ ReleaseSRWLockShared(&fphv_proof_lock);
+ return result;
 }
 #include "../traffic_stream_runtime.h"
 /* Resume only on the supported core and within the already approved

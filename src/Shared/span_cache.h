@@ -5,7 +5,7 @@
 typedef struct { float minx,maxx,minz,maxz; } FPSpanBounds;
 typedef struct {
     unsigned generation,count;
-    FPSpan spans[128];FPSpanBounds bounds[128];
+    FPSpan spans[WB_MAX_SPANS];FPSpanBounds bounds[WB_MAX_SPANS];
 } FPSpanSnapshot;
 static _Atomic unsigned span_generation=1;
 static _Thread_local FPSpanSnapshot thread_spans;
@@ -14,7 +14,7 @@ static const FPSpanSnapshot *cached_spans(void){
     unsigned generation=atomic_load_explicit(&span_generation,memory_order_acquire);
     if(thread_spans.generation!=generation){
         AcquireSRWLockShared(&span_lock);
-        thread_spans.count=span_count<=128?span_count:0;
+        thread_spans.count=span_count<=WB_MAX_SPANS?span_count:0;
         memcpy(thread_spans.spans,spans,thread_spans.count*sizeof(FPSpan));
         for(unsigned i=0;i<thread_spans.count;i++){
             const FPSpan *s=&thread_spans.spans[i];float radius=s->half_width+FP_GUEST_EDGE_ALLOWANCE;

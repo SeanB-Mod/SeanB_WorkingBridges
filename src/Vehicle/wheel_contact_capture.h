@@ -7,7 +7,7 @@ static SRWLOCK wheel_capture_lock=SRWLOCK_INIT;
 #include "wheel_prop_probe.h"
 static FPWheelContact wheel_contacts[64],wheel_history[16],wheel_failure_history[16];
 static unsigned wheel_contact_count,wheel_history_count,wheel_history_next,wheel_failure_count;
-static uint64_t wheel_counts[5];static unsigned wheel_seen[128][5];
+static uint64_t wheel_counts[5];static unsigned wheel_seen[WB_MAX_SPANS][5];
 static _Atomic unsigned wheel_capture_started,wheel_capture_active;
 static HANDLE wheel_capture_timer;
 static unsigned wheel_contact_kind(unsigned scoped,unsigned hit,float hit_y,float deck,float margin){

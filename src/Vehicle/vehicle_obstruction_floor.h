@@ -1,7 +1,7 @@
 /* Conservative column floor. A registered bridge footprint must exist, and the
    lowest recorded supporting deck is used when footprints overlap. Never let
    a higher bridge hide an obstruction that reaches the lower bridge. */
-typedef struct {unsigned valid,generation,inside;float x,z,lowest;unsigned count;float decks[128];} FPVehicleFloorCache;
+typedef struct {unsigned valid,generation,inside;float x,z,lowest;unsigned count;float decks[WB_MAX_SPANS];} FPVehicleFloorCache;
 static _Thread_local FPVehicleFloorCache vehicle_floor_cache;
 static int vehicle_obstruction_floor(float x,float z,float*out){
  if(!isfinite(x)||!isfinite(z))return 0;
@@ -11,7 +11,7 @@ static int vehicle_obstruction_floor(float x,float z,float*out){
  for(unsigned i=0;i<sp->count;i++){
   const FPSpan*p=&sp->spans[i];if(!(fabsf(p->half_width-2)<.01f||fabsf(p->half_width-3)<.01f||fabsf(p->half_width-4)<.01f))continue;
   float y;if(!cached_span_height(sp,i,x,z,-1000000,&y))continue;
-  found=1;lowest=fminf(lowest,y);if(c->count<128)c->decks[c->count++]=y;
+  found=1;lowest=fminf(lowest,y);if(c->count<WB_MAX_SPANS)c->decks[c->count++]=y;
  }
  unsigned inside=found&&isfinite(lowest);c->valid=1;c->generation=sp->generation;c->inside=inside;c->x=x;c->z=z;c->lowest=lowest;if(inside)*out=lowest;return inside;
 }

@@ -34,3 +34,30 @@ resumed,value = coroutine.resume(co)
 assert(resumed and value == "coroutine" and coroutine.status(co) == "dead")
 assert(coroutine.running == running)
 print("PASS lifecycle guard scope, nested callbacks, errors and coroutine yields")
+
+local nestedGuard=dofile("lua/Main.ovl/floatingpaths.lifecyclesafety.lua")
+local dispatcher={}
+function dispatcher.CallOnContentEx(callback)
+    local function check()
+        return coroutine.running()~=nil
+    end
+    assert(not check())
+    callback()
+end
+assert(nestedGuard.Install(dispatcher,coroutine))
+dispatcher.CallOnContentEx(function()
+    local thread,isMain=coroutine.running()
+    assert(thread and isMain)
+end)
+local savedDebug=debug
+debug=nil
+dispatcher.CallOnContentEx(function()
+    local worker=coroutine.create(function()
+        local thread,isMain=coroutine.running()
+        assert(thread and not isMain)
+    end)
+    assert(coroutine.resume(worker))
+end)
+debug=savedDebug
+assert(coroutine.running==running)
+print('PASS nested dispatcher helper and coroutine identity without stack inspection')

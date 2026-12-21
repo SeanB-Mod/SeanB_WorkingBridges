@@ -2,14 +2,16 @@
    elevation of unrelated overlapping bridges. Numeric copies only. */
 typedef struct {FPSpan span;uint64_t a,b,route;} FPRouteEdge;
 static SRWLOCK guest_graph_lock=SRWLOCK_INIT;
-static FPRouteEdge guest_graph[128];static unsigned guest_graph_count;
+static FPRouteEdge guest_graph[WB_MAX_SPANS];static unsigned guest_graph_count;
 static atomic_uint guest_graph_revision=1,guest_graph_world=1;
 static void guest_route_reset(void){AcquireSRWLockExclusive(&guest_graph_lock);guest_graph_count=0;atomic_fetch_add(&guest_graph_revision,1);atomic_fetch_add(&guest_graph_world,1);ReleaseSRWLockExclusive(&guest_graph_lock);bank_reset();route_trace_reset();}
 static int guest_route_topology(const char*text){
  if(!text||strncmp(text,"FP190 TOPOLOGY\n",15))return 0;
  const char*p=strchr(text,'\n');if(!p)return 0;unsigned count;
- if(sscanf(p+1,"COUNT %u global_capacity128",&count)!=1||count>128)return 0;
- FPRouteEdge edges[128]={0};p=strchr(p+1,'\n');if(!p)return 0;p++;
+ unsigned limit;int consumed=0;
+ if(sscanf(p+1,"COUNT %u global_capacity%u%n",&count,&limit,&consumed)!=2||
+    p[1+consumed]!='\n'||(limit!=WB_INITIAL_SPANS&&limit!=WB_MAX_SPANS)||count>limit)return 0;
+ FPRouteEdge edges[WB_MAX_SPANS]={0};p=strchr(p+1,'\n');if(!p)return 0;p++;
  for(unsigned i=0;i<count;i++){
   unsigned index;unsigned long long id,a,b;
   const char*end=strchr(p,'\n');if(!end)return 0;
@@ -20,19 +22,26 @@ static int guest_route_topology(const char*text){
   if(s->half_width<=0||s->half_width>20)return 0;
   edges[i].a=a;edges[i].b=b;edges[i].route=a<b?a:b;p=end+1;
  }
- /* Union only shared native junction IDs. XZ intersections, proximity and
-    elevation thresholds NEVER create an edge. Bounded128 layout work. */
- for(unsigned pass=0;pass<count;pass++){
-  int changed=0;for(unsigned i=0;i<count;i++)for(unsigned j=i+1;j<count;j++)
-   if(edges[i].a==edges[j].a||edges[i].a==edges[j].b||edges[i].b==edges[j].a||edges[i].b==edges[j].b){
-    uint64_t route=edges[i].route<edges[j].route?edges[i].route:edges[j].route;
-    if(edges[i].route!=route||edges[j].route!=route){edges[i].route=edges[j].route=route;changed=1;}
-   }
-  if(!changed)break;
+ /* Group by shared junction ID. Disjoint sets bound the work to one
+    pairwise pass, even for a chain supplied in reverse order. */
+ unsigned parent[WB_MAX_SPANS];
+ for(unsigned i=0;i<count;i++){
+  parent[i]=i;
+  for(unsigned j=0;j<i;j++){
+   if(edges[i].a!=edges[j].a&&edges[i].a!=edges[j].b&&edges[i].b!=edges[j].a&&edges[i].b!=edges[j].b)continue;
+   unsigned a=i,b=j;
+   while(a!=parent[a])a=parent[a]=parent[parent[a]];
+   while(b!=parent[b])b=parent[b]=parent[parent[b]];
+   if(edges[a].route<edges[b].route)parent[b]=a;else parent[a]=b;
+  }
+ }
+ for(unsigned i=0;i<count;i++){
+  unsigned root=i;while(parent[root]!=root)root=parent[root];
+  edges[i].route=edges[root].route;
  }
  AcquireSRWLockExclusive(&guest_graph_lock);memcpy(guest_graph,edges,count*sizeof(*edges));guest_graph_count=count;atomic_fetch_add(&guest_graph_revision,1);ReleaseSRWLockExclusive(&guest_graph_lock);return 1;
 }
-typedef struct {unsigned generation,revision;uint64_t route[128];} FPRouteMap;
+typedef struct {unsigned generation,revision;uint64_t route[WB_MAX_SPANS];} FPRouteMap;
 static _Thread_local FPRouteMap guest_route_map;
 static const FPRouteMap*guest_routes_for(const FPSpanSnapshot*s){
  unsigned revision=atomic_load(&guest_graph_revision);FPRouteMap*m=&guest_route_map;

@@ -1,26 +1,22 @@
-# Working Bridges 1.1
+# Working Bridges 1.2
 
 Working Bridges adds elevated paths to Jurassic World Evolution 3. The path tool supports straight spans, rounded junctions, height adjustment with Alt and replacement of existing bridge styles. Guests, ranger vehicles and dinosaurs use separate movement and deck-support systems.
 
 This repository contains the native helper, Lua scripts, manifest, tests and packaging tools. You can compile and test the DLL from this checkout. Packaging a playable mod also requires an existing Working Bridges asset pack. The game, prebuilt meshes, textures and material archives are excluded.
 
-Version 1.1 supports up to 128 bridge spans per park. A bridge made of several sections consumes one span per section.
+Each bridge section uses one span. The registry starts with 128 slots and grows to 256 and then 512. Replacement can reuse slots in a full park. The connected path survey allows up to 1,024 total connections, including ordinary paths. Some worker caches are sized for the maximum even in smaller parks. A 315-section park has been loaded successfully in game. Offline tests cover the full 512-section limit and the native worker stack.
 
-## Custom shaders
-
-The [Custom Shaders](Custom%20Shaders) folder provides documentation and implementation references for JWE3 modders who want to create their own shader effects. It covers adapting DXIL shader programs, building a separate ARC, configuring FGM materials and registering the new material family with the game engine.
-
-- [Step-by-step shader guide](Custom%20Shaders/Working-Bridges-Custom-Shader-Guide.md) — a concise, general tutorial for modders.
-- [AI implementation pack](Custom%20Shaders/Working-Bridges-Shader-Implementation-AI-Pack.zip) — original scripts, native integration code and archive structure documentation for technical reference.
-- [Single-file AI context](Custom%20Shaders/Working-Bridges-Shader-Implementation-AI-Context.md) — the detailed guide and implementation references in one document for use with AI assistants such as Claude or GPT.
-
-The implementation references require locally extracted game assets and development dependencies to run.
+Keep a separate copy of your park before testing. Saves above 128 sections require 1.2 or later. Restore the original save if you go back to 1.1.
 
 ## Build on Windows x64
 
 Use PowerShell 7 and Zig 0.13.0 for Windows x86-64. Run these commands at the repository root. Put Zig on PATH or supply the absolute path to zig.exe with the -Zig option.
 
     .\build.ps1
+
+For the Lua and native integration tests, add the path to a Lua 5.3 interpreter.
+
+    .\build.ps1 -Lua 'D:\Tools\lua.exe'
 
 The build runs the native regression tests, then writes out\FloatingPathsGuestHeight.dll. It does not change your game directory. To run the additional offline layout checks against a local copy of JWE3 1.6.4, use the following command with your own path.
 
@@ -30,7 +26,7 @@ For the full historical test, put private copies of JWE3.exe under four folders 
 
     .\build.ps1 -Archive 'D:\LocalGameArchive'
 
-The expected result is a safe rejection of 1.5.6 and successful checks of 144 hook sites on each of the three 1.6 builds. The tests use local file data without starting the game. Live play was checked on 1.6.4, including guests crossing raised and submerged lagoon bridges and routes through aviaries. First Person View was also checked through both enclosure types.
+The expected result is a safe rejection of 1.5.6 and successful checks of 144 hook sites on each of the three 1.6 builds. The tests use local file data without starting the game. The previous 1.1 release was checked live on 1.6.4, including guests crossing raised and submerged lagoon bridges and routes through aviaries. First Person View was also checked through both enclosure types.
 
 ## Package Lua changes and the DLL
 
@@ -42,14 +38,17 @@ Use Python 3.11 and a checkout of [Cobra Tools](https://github.com/OpenNaja/cobr
     .\out\venv\Scripts\python.exe -m pip install "imageio>=2.26" "numpy>=1.26.4,<2" "pillow>=10.0.1" "bitarray~=2.9.2"
     .\out\venv\Scripts\python.exe package.py 'D:\Templates\SeanB_WorkingBridges' ..\cobra-tools
 
-Use an unpacked copy of the matching 1.0 mod as the template. The script needs Main.ovl, Init.ovl, V0A32DWSCA0BH_.aux, FloatingPathsBridgeEffects.arc and both English Localised folders. It checks all 13 Lua scripts, including the separate first-person camera module, repacks changed scripts, verifies the payloads and creates out\SeanB_WorkingBridges-1.1.zip. The input template stays untouched. The generated native profile registry is checked in, so no historical game files are required for a normal compile.
+Use an unpacked copy of the released 1.1 mod as the template. The script needs Main.ovl, Init.ovl, V0A32DWSCA0BH_.aux, FloatingPathsBridgeEffects.arc and both English Localised folders. It checks the Lua script inventory, including the separate first-person camera module, repacks changed scripts, verifies the payloads and creates out\SeanB_WorkingBridges-1.2.zip. The input template stays untouched. The generated native profile registry is checked in, so no historical game files are required for a normal compile.
 
-## Test in game
+## Install and verify in game
 
 1. Close the game and back up your mod folder and park save. Use a separate test save.
 2. With ACSE installed, extract the packaged SeanB_WorkingBridges folder under Win64\ovldata in the game directory. Keep just one copy of the mod there.
 3. At the main menu, inspect the latest startup block in FloatingPathsGuestHeight.log inside the mod folder. Check for the verified layout profile, 144 attached sites and four effects with two new material families.
 4. Check bridge placement, replacement and removal, then reload the test park. Check guest turns, crossings through lagoons and aviaries, ranger round trips, dinosaur deck support and first-person camera crossings.
+
+5. With ACSE and Working Bridges alone, open Environment before and after Paths. Check category names, thumbnails and controls, edit water and vegetation, then reload and repeat.
+6. Test a long chain with ordinary paths on both ends. Check sections 129, 257 and 512 after save and reload. Try replacing a section at the limit, then remove one and build another.
 
 If compatibility verification fails, avoid opening or saving parks that depend on bridges until a compatible build is available. The warning does not block saving.
 
@@ -66,13 +65,13 @@ If compatibility verification fails, avoid opening or saving parks that depend o
 | src/Tests | Offline tests for layout compatibility, allocation and movement |
 | lua/Init.ovl | Early initialization |
 | lua/Main.ovl | Path tool, placement, persistence, junctions, navigation and first-person camera |
-| Manifest.xml | Content pack identity and 1.1 version |
+| Manifest.xml | Content pack identity and 1.2 version |
 
 The compatibility layer verifies the executable layout with SHA-256 and uses the matching address profile. The installer checks the live bytes and all 144 patch ranges. A changed timestamp can pass if the checked layout still matches. A new layout requires review before activation. The guest source-classifier cleanup call is derived from the existing slope-classifier anchor and checked against its complete local instruction sequence for each supported profile.
 
-The 1.1 installer prepares exact replacement bytes, pauses other threads during the patch transaction and defers installation when a thread is executing inside an affected range or its stack contains a possible return into one. Main-menu retries remain bounded.
+The 1.2 installer opens worker handles before pausing any thread, prepares exact replacement bytes, pauses other threads during the patch transaction and defers installation when a thread is executing inside an affected range or its stack contains a possible return into one. A thread start notification during preparation can defer the attempt. A narrow race remains during the final write. Main-menu retries remain bounded.
 
-The Lua lifecycle workaround is still needed for older game dispatchers that incorrectly attempt to yield on the main thread. Where Lua stack inspection is available, the temporary coroutine override is limited to that dispatcher. The wrapper remains installed for the lifetime of the Lua state.
+The Lua lifecycle workaround is still needed for older game dispatchers that incorrectly attempt to yield on the main thread. Where Lua stack inspection is available, the temporary coroutine override is limited to that dispatcher and helpers defined inside it. With no stack inspection, the fallback covers main-thread callbacks during dispatch. The wrapper remains installed for the lifetime of the Lua state.
 
 Run the standalone Lua regression test with a Lua 5.3 interpreter from the repository root.
 

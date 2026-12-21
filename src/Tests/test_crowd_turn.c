@@ -1,8 +1,60 @@
+static int reject_growth;
+#define WB_ALLOC_SPANS(bytes) (reject_growth?NULL:HeapAlloc(GetProcessHeap(),0,(bytes)))
 #include "../guest_height.c"
 #include <assert.h>
 static unsigned source_cleanup_calls;
 static void mock_source_cleanup(void *object){assert(object);source_cleanup_calls++;}
-int main(void){
+static void check_registry(void){
+ static FPSpan source[WB_MAX_SPANS+1];
+ for(unsigned i=0;i<WB_MAX_SPANS;i++)source[i]=(FPSpan){4*i,10,0,4*i+4,10,0,2};
+ for(unsigned n=1;n<=WB_MAX_SPANS;n++){
+  if(n==129||n==257){
+   reject_growth=1;
+   unsigned before=atomic_load(&span_generation);
+   assert(!replace_spans(source,n)&&span_count==n-1&&span_capacity==n-1);
+   assert(before==atomic_load(&span_generation)&&spans[n-2].ax==source[n-2].ax);
+   reject_growth=0;
+  }
+  assert(replace_spans(source,n));
+  assert(span_count==n&&span_capacity==(n<=128?128:n<=256?256:512));
+ }
+ assert(!replace_spans(source,513)&&span_count==512);
+ assert(replace_spans(NULL,0)&&span_capacity==128);
+ puts("PASS registry growth, allocation failure, over-limit and reset");
+}
+static void check_fixture(void){
+ static char bytes[WB_MAX_TOPOLOGY_BYTES];
+ const char *files[]={"../out/spans.txt","../out/network.txt"};
+ const char *keys[]={"FloatingPathsGuestSpans/v1","FloatingPathsNavigation/v1"};
+ for(unsigned i=0;i<2;i++){
+  FILE *f=fopen(files[i],"rb");assert(f);
+  size_t n=fread(bytes,1,sizeof(bytes),f);
+  assert(n>32768&&n<sizeof(bytes)&&!ferror(f));fclose(f);
+  bytes[n]=0;bridge_annotation(keys[i],bytes);
+ }
+ const FPSpanSnapshot *s=cached_spans();float y=-100;
+ assert(s->count==512&&cached_span_height(s,511,2050,0,-10,&y)&&y==0);
+ assert(guest_graph_count==512&&guest_routes_for(s)->route[511]==1);
+ const FPBankGraph*g=bank_layout();
+ assert(g->valid&&g->bridges==512&&g->edges==513&&g->nodes==514&&g->curves_valid&&g->widths_valid);
+ assert(guest_source_access_candidate(s,2050,0,0xd81ffd0c));
+ assert(guest_graph[511].a==512&&guest_graph[511].b==513);
+ assert(!guest_route_topology("FP190 TOPOLOGY\nCOUNT 513 global_capacity512\n"));
+ assert(guest_graph_count==512);
+ float deck=0;
+ assert(cached_near_deck(s,2050,0,0,.2f,&deck,NULL)&&deck==0);
+ puts("PASS Lua to native 512 spans, final deck support, shared route and adjacent ordinary path");
+}
+/* Exercise the actual entry point and full park data on a game-sized stack. */
+static DWORD WINAPI small_worker(void *arg){
+ (void)arg;
+ void (*volatile prepare)(void*)=fphv_prepare;
+ prepare(NULL);
+ check_fixture();
+ return 0;
+}
+int main(int argc,char **argv){
+ (void)argv;check_registry();
  spans[0]=(FPSpan){0,10,0,10,5,0,2};
  spans[1]=(FPSpan){10,5,0,10,5,8,2};
  span_count=guest_graph_count=2;
@@ -74,6 +126,14 @@ int main(void){
  assert(deck_guest_read(&b,deck_guest_slot(&b)).valid);
  atomic_fetch_add(&guest_graph_world,1);
  assert(!deck_guest_read(&b,deck_guest_slot(&b)).valid);
+ if(argc>1){
+  HANDLE worker=CreateThread(NULL,128*1024,small_worker,NULL,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
+  assert(worker && WaitForSingleObject(worker,15000)==WAIT_OBJECT_0);
+  DWORD result=1;
+  assert(GetExitCodeThread(worker,&result)&&result==0);
+  CloseHandle(worker);
+  puts("PASS 128 KiB game worker stack");
+ }
  puts("PASS independent turn heights, underpass, departure and world reset");
  return 0;
 }

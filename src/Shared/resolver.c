@@ -72,7 +72,7 @@ const char *wb_resolve(const unsigned char *file,DWORD bytes,const IMAGE_NT_HEAD
 }
 static BOOL CALLBACK wb_start(PINIT_ONCE o,PVOID arg,PVOID *ctx){
     (void)o;(void)arg;(void)ctx;
-    wchar_t path[32768];
+    static wchar_t path[32768]; /* Initialised once under wb_once. */
     DWORD len=GetModuleFileNameW(NULL,path,32768);
     wb_reason="executable unavailable";
     if(!len||len>=32768)return TRUE;

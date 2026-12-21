@@ -3,7 +3,7 @@
 #endif
 typedef struct {unsigned ready,generation,span,hit;uint32_t mask,surface;float deck,origin[3],position[3],normal[3],distance;} FPPropProbe;
 static FPPropProbe wheel_prop_probes[8];static unsigned wheel_prop_probe_count,wheel_prop_probe_epoch;
-static unsigned wheel_prop_seen[128];
+static unsigned wheel_prop_seen[WB_MAX_SPANS];
 static void wheel_prop_reset(void){wheel_prop_probe_count=0;wheel_prop_probe_epoch++;memset(wheel_prop_seen,0,sizeof(wheel_prop_seen));memset(wheel_prop_probes,0,sizeof(wheel_prop_probes));}
 static void wheel_prop_report(void){
  FPPropProbe rows[8];unsigned count;AcquireSRWLockShared(&wheel_capture_lock);count=wheel_prop_probe_count;memcpy(rows,wheel_prop_probes,count*sizeof(*rows));ReleaseSRWLockShared(&wheel_capture_lock);

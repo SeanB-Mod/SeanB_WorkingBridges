@@ -40,7 +40,7 @@ static int fpsg_rect(FPSGSnapshot*s,float x0,float z0,float x1,float z1,float ra
 }
 static void fpsg_capture(FPSGSnapshot*s,const FPBankGraph*g,uintptr_t grid,const FPSurveyGrid*expected,FPSGRead read,void*ctx){
  s->attempted=1;
- if(!g->valid||!g->curves_valid||!g->widths_valid||g->nodes>FP_BANK_NODES||g->edges>FP_BANK_EDGES||g->bridges>128||
+ if(!g->valid||!g->curves_valid||!g->widths_valid||g->nodes>FP_BANK_NODES||g->edges>FP_BANK_EDGES||g->bridges>WB_MAX_SPANS||
     !fpsg_metadata(read,ctx,grid,&s->geometry,&s->native_origin_x,&s->native_origin_z)||!fpsg_same_grid(&s->geometry,expected)){s->partial=1;s->geometry.flags=0;return;}
  memcpy(&s->graph,g,sizeof(*g));
  for(unsigned edge=0;edge<g->edges;edge++){

@@ -55,6 +55,14 @@ local function installBridgeCatalog(stage)
 end
 Probe.Init=function() installBridgeCatalog('database-init') end
 Probe.OnWorldInit=function() installBridgeCatalog('world-init') end
+local MAX_SPANS=512
+local blockedPreview
+local function capacityLabel(full)
+    local ui=api.ui2
+    if not ui or not ui.GetDataStoreContext or not ui.SetDataStoreElement then return end
+    local row=ui.GetDataStoreContext('submenu','paths','categories','category_1','settings','floatingPathsBridge')
+    ui.SetDataStoreElement(row,'label',full and 'Bridge Path (512 section limit reached)' or '[FloatingPaths_BridgePath_Name]')
+end
 local spans, indices = {}, {}
 local lastPublishedData
 local function writeSpans()
@@ -115,6 +123,7 @@ local function publishCorners(records,source)
     pcall(cornerOwner.publish,records,source or "ledger")
 end
 local function ledgerReset()
+    if blockedPreview then blockedPreview=nil;pcall(capacityLabel,false) end
     publishCorners(nil)
     local auditOK,audit=pcall(require,"FloatingPaths.NavigationAudit")
     if auditOK and type(audit.Reset)=="function" then pcall(audit.Reset) end
@@ -149,7 +158,7 @@ local function ledgerPublish(forceNavigation,phase)
     for _, record in global.ipairs(candidates) do
         local i = indices[record.key]
         if i then spans[i] = record.line
-        elseif #spans < 128 then
+        elseif #spans < MAX_SPANS then
             indices[record.key] = #spans + 1
             spans[#spans+1] = record.line
         end
@@ -208,7 +217,7 @@ local function ledgerProbe(record,activeCheck)
 end
 local function ledgerRetire(record)
     for i,r in global.ipairs(retired)do if r.key==record.key then retired[i]=record;return end end
-    if #retired>=128 then table.remove(retired,1) end
+    if #retired>=MAX_SPANS then table.remove(retired,1) end
     record.rebindChecks=6
     retired[#retired+1]=record
 end
@@ -249,7 +258,7 @@ local function ledgerReconcile(activeCheck)
     if activeCheck then
         local waiting,seen={},{};for _,record in global.ipairs(kept)do seen[record.key]=true end
         for _,record in global.ipairs(retired)do
-            if not seen[record.key] and #kept<128 and ledgerProbe(record,true)==true and ledgerRestorable(record) then
+            if not seen[record.key] and #kept<MAX_SPANS and ledgerProbe(record,true)==true and ledgerRestorable(record) then
                 record.verified=true;kept[#kept+1]=record;seen[record.key]=true;restored=restored+1
             elseif not seen[record.key] then waiting[#waiting+1]=record end
         end
@@ -275,6 +284,7 @@ local function ledgerStage(mode, civileng, entity, line, element)
     end
     local transaction = mode.tActiveData.changeListHierarchy or mode.tActiveData
     if candidateTransaction ~= transaction then
+        if blockedPreview then blockedPreview=nil;pcall(capacityLabel,false) end
         candidates, candidateTransaction = {}, transaction
     end
     local key, found = tostring(entity), false
@@ -287,13 +297,20 @@ local function ledgerStage(mode, civileng, entity, line, element)
             if not (replacementEdits and replacementEdits.oldKeys[record.key]) then total=total+1;seen[record.key] = true end
         end
         for _, record in global.ipairs(candidates) do if not seen[record.key] then total=total+1;seen[record.key]=true end end
-        if not seen[key] and total >=128 then return false, '128-span capacity reached' end
+        if not seen[key] and total>=MAX_SPANS then
+            blockedPreview=transaction
+            pcall(capacityLabel,true)
+            return false,'512-span capacity reached'
+        end
         candidates[#candidates+1] = {key=key,entity=entity,line=line,civileng=civileng,verified=false,element=element or target}
     end
     ledgerLog('candidate', 'id=' .. key .. ' preview=' .. tostring(preview))
     return ledgerPublish()
 end
 local function ledgerFinish(transaction, success, cancelled)
+    if blockedPreview and blockedPreview==transaction and (success or cancelled) then
+        blockedPreview=nil;pcall(capacityLabel,false)
+    end
     local auditOK,audit=pcall(require,'FloatingPaths.NavigationAudit')
     local forceNavigation=success==true and transaction~=nil
     if forceNavigation and auditOK and type(audit.Invalidate)=='function' then pcall(audit.Invalidate) end
@@ -536,7 +553,7 @@ local function persistenceLoad(load)
     local block=load[persistenceKey]
     if block==nil then persistenceLog('load-absent','older save; runtime spans remain empty');return end
     if type(block)~='table' or block.schema~=1 or block.status~='complete' then error('unsupported/incomplete park deck data') end
-    if not persistenceArray(block.spans,128) then error('invalid saved span array') end
+    if not persistenceArray(block.spans,MAX_SPANS) then error('invalid saved span array') end
     local serial,civileng=persistenceAPIs()
     local restored,seen={},{}
     for _,entry in global.ipairs(block.spans) do
@@ -625,7 +642,7 @@ local function persistenceRecover(pending,kept,civileng,editSeeds)
             if math.abs(old.y-y)>.02 then old.ambiguous=true end
             return
         end
-        if #queue>=256 then return end
+        if #queue>=2048 then return end
         local ok,px,pz=pcall(function()
             local pos=api.transform.CalculateWorldTransform(id):GetPos()
             return pos:GetX(),pos:GetZ()
@@ -703,11 +720,11 @@ local function persistenceRecover(pending,kept,civileng,editSeeds)
         end
         return false
     end
-    while cursor<=#queue and edges<512 do
+    while cursor<=#queue and edges<1024 do
         -- Collect an entire frontier before choosing any reference. Competing
         -- matches must be rejected rather than whichever neighbour was first.
         local stop=#queue
-        while cursor<=stop and edges<512 do
+        while cursor<=stop and edges<1024 do
             local origin=queue[cursor];cursor=cursor+1
             if not origin.ambiguous then
                 local ok,neighbours=pcall(civileng.GetJunctionConnections,civileng,origin.id)
@@ -716,7 +733,7 @@ local function persistenceRecover(pending,kept,civileng,editSeeds)
                     for id,other in global.pairs(neighbours) do
                         count=count+1;edges=edges+1
                         -- A partial neighbour list cannot establish uniqueness.
-                        if count>64 or edges>=512 then return recovered end
+                        if count>64 or edges>=1024 then return recovered end
                         if type(id)=='number' and id>0 and id==math.floor(id) and not used[tostring(id)] then
                             if views[id]==nil then
                                 local readOK,view=pcall(inspect,id);views[id]=readOK and view or false
@@ -795,7 +812,7 @@ repairBatch=function(kept)
     local rebuilt={}
     for _,r in global.ipairs(kept) do rebuilt[#rebuilt+1]=r end
     local count=persistenceRecover(pending,rebuilt,c,repairSeeds)
-    if #rebuilt>128 then return 0,#pending end
+    if #rebuilt>MAX_SPANS then return 0,#pending end
     for _,entry in global.ipairs(pending) do
         if entry.recovered then
             entry.old.rebindChecks=0
@@ -1246,7 +1263,7 @@ recoverReplacementNeighbours=function()
         end
     end
     for _,record in global.pairs(byKey) do result[#result+1]=record end
-    if #result>128 then handoffNote('capacity');return end
+    if #result>MAX_SPANS then handoffNote('capacity');return end
     committed=result;pendingReplacementNeighbours=nil
 end
 local function stageReplacement(mode)
@@ -1427,7 +1444,6 @@ local function trialAdjust(name, result, ...)
     pcall(auditSend, 'trial.steep-only-bypass', name, ...)
 end
 
-local afterUndoCommit
 local auditWrapped = {}
 local function auditWrap(owner, name, stage)
     if not owner or type(owner[name]) ~= 'function' or auditWrapped[owner[name]] then return end
@@ -1438,7 +1454,6 @@ local function auditWrap(owner, name, stage)
         local result=packResults(original(...))
         if name=='CommitPreview' then
             pcall(completedNetworkEdit,result,...)
-            if placementDiagnostics and afterUndoCommit then pcall(afterUndoCommit,result,...) end
         end
         if placementDiagnostics then pcall(auditResult,stage,name,result,...) end
         if ok and selected then pcall(trialAdjust,name,result,...) end
@@ -1539,6 +1554,15 @@ local function setupPlacementAudit(providedMode, instance)
         end
         local transaction = self.tActiveData and (self.tActiveData.changeListHierarchy or self.tActiveData)
         ledgerCall(stageReplacement,self)
+        -- Refuse the whole edit before the game commits unsupported geometry.
+        -- A replacement can reuse its old slots even in a full park.
+        if transaction and (blockedPreview==transaction or
+           (ok and selected and #committed>=MAX_SPANS and not replacementEdits and
+            (candidateTransaction~=transaction or #candidates==0))) then
+            blockedPreview=transaction
+            pcall(capacityLabel,true)
+            return false
+        end
         -- Keep the currently published bridge support through native commit.
         -- Reconcile and publish the completed edit afterwards.
         local result = packResults(attempt(self, ...))
@@ -1609,7 +1633,7 @@ local function installPathHelper(helper)
         end
     end
 end
-local installWaterMode
+-- Leave the Environment editor to the game. Path tools bind through BuildingMode.
 Probe.AddLuaHooks=function(add)
     add('Editors.Building.BuildJunctionAndConnection',function(helper)
         local ok,tool=pcall(require,'FloatingPaths.BridgeTool')
@@ -1669,10 +1693,6 @@ Probe.AddLuaHooks=function(add)
         local ok,err=pcall(setupPlacementAudit,mode,false)
         if not ok then hookLog('mode-install-error',err) end
     end)
-    add('Editors.Terrain.TerrainEditMode',function(mode)
-        local ok,err=pcall(installWaterMode,mode)
-        if not ok then hookLog('water-install-error',err) end
-    end)
     add('Helpers.PathRampHelper',function(helper)
         hookLog('require','PathRampHelper')
         local ok,err=pcall(installPathHelper,helper)
@@ -1682,95 +1702,6 @@ Probe.AddLuaHooks=function(add)
     end)
 end
 
-local waterMode, waterCaptured = nil, {}
-local natureCaptured = {}
-local function armSourceSurvey(label)
-    if not placementDiagnostics then return end
-    if #committed==0 then return false end
-    local xmin,xmax,zmin,zmax=math.huge,-math.huge,math.huge,-math.huge
-    for _,record in global.ipairs(committed) do
-        local g=persistenceDecodeLine(record.line)
-        local margin=g[7]+4.75
-        xmin=math.min(xmin,g[1]-margin,g[4]-margin)
-        xmax=math.max(xmax,g[1]+margin,g[4]+margin)
-        zmin=math.min(zmin,g[3]-margin,g[6]-margin)
-        zmax=math.max(zmax,g[3]+margin,g[6]+margin)
-    end
-    -- A compact read-only diagnostic window. Keep the native12-attempt process
-    -- limit; no source/cost/span data is modified by a survey request.
-    if xmax-xmin>512 or zmax-zmin>512 or
-       (math.ceil(xmax)-math.floor(xmin))*(math.ceil(zmax)-math.floor(zmin))>8192 then
-        hookLog('water-survey-declined','bounds exceed compact diagnostic limit')
-        return false
-    end
-    local payload=string.format('FP30 %.6f %.6f %.6f %.6f\n',xmin,xmax,zmin,zmax)
-    api.debug.AddCrashAnnotationString('FloatingPathsPlacementAudit/v1',
-        'FP62 terrain survey-request stage='..tostring(label)..' spans='..tostring(#committed)..' '..payload)
-    api.debug.AddCrashAnnotationString('FloatingPathsSourceSurvey/v1',payload)
-    return true
-end
-local function bindWaterMode(self)
-    waterMode=self
-    auditInstallAPIs()
-end
-installWaterMode=function(mode)
-    if global.rawget(mode,'_fp36WaterBound') then return end
-    local attempt=mode.TryCommitTerrainPreviews
-    if type(attempt)~='function' then error('TerrainEditMode.TryCommitTerrainPreviews unavailable') end
-    mode._fp36WaterBound=true
-    mode.TryCommitTerrainPreviews=function(self,...)
-        local ok,err=pcall(bindWaterMode,self)
-        if not ok then hookLog('water-bind-error',err) end
-        return attempt(self,...)
-    end
-    local init=mode.Init
-    if type(init)=='function' then
-        mode.Init=function(self,...)
-            local result=packResults(init(self,...))
-            local ok,err=pcall(installWaterMode,self)
-            if not ok then hookLog('water-instance-error',err) end
-            return unpackResults(result,1,result.n)
-        end
-    end
-    hookLog('water-hook','terrain commit entry bound')
-end
-local waterNames={[0]='shallow',[1]='deep',[2]='remove'}
--- Audited stock TerrainEditMode: nature=0,water=1. Nature tool indices are
--- dynamic; use the live tool-name map rather than assigning brush numbers.
-local function natureStage(mode)
-    local config=mode.tConfig
-    local selected=type(config.tSelectedTool)=='table' and config.tSelectedTool.nature
-    local names=mode.tToolNameToIndex
-    if type(selected)~='number' or selected~=math.floor(selected) or selected<0 or selected>65535 or type(names)~='table' then return end
-    local stage=selected==names.removenature and 'erase' or 'paint'
-    if natureCaptured[stage] then return end
-    local name,count=nil,0
-    for key,index in global.pairs(names) do
-        count=count+1
-        if count>512 then return end
-        if index==selected and type(key)=='string' then name=key;break end
-    end
-    if not name then return end
-    -- Labels describe a returned edit call,not an atomic completed update.
-    return stage,'commit-returned-nature-'..stage..' tool='..string.sub(name,1,96)..' index='..tostring(selected)
-end
-afterUndoCommit=function(result,preview)
-    if not placementDiagnostics then return end
-    local mode=waterMode
-    if not mode or not mode.tConfig or
-       mode.undoPreviewToken~=preview or preview==nil or result[1]==false then return end
-    if mode.tConfig.nModeIndex==0 then
-        local stage,label=natureStage(mode)
-        if stage and armSourceSurvey(label) then natureCaptured[stage]=true end
-        return
-    end
-    if mode.tConfig.nModeIndex~=1 then return end
-    local index=mode.tConfig.nWaterIndex
-    if not waterNames[index] or waterCaptured[index] then return end
-    -- A completed API CALL is not an atomic engine-update snapshot. Captures
-    -- follow via the existing post-cost callback, separated by ten seconds.
-    if armSourceSurvey('commit-returned-'..waterNames[index]) then waterCaptured[index]=true end
-end
 local activation=Probe.OnWorldActivation
 Probe.OnWorldActivation=function(...)
     pcall(function()
@@ -1801,10 +1732,7 @@ Probe.OnWorldActivation=function(...)
         if script and script.mainHUD then installNetworkHUD(script.mainHUD);tool.AttachHUD(script.mainHUD)end
     end)
     if not bound then hookLog('bridge-activation-error',why)end
-    local result=packResults(activation(...))
-    local ok,err=pcall(armSourceSurvey,'activation-baseline')
-    if not ok then hookLog('water-survey-error',err) end
-    return unpackResults(result,1,result.n)
+    return activation(...)
 end
 
 Probe.AddContentToCall = function(content)
@@ -1839,8 +1767,6 @@ Probe.Setup = function()
     local writable, writerError = writeSpans()
     local auditOK, auditError = pcall(setupPlacementAudit)
     if not auditOK then api.debug.Trace("FP25 placement audit unavailable: " .. tostring(auditError)) end
-    local terrainOK,terrainError=pcall(function() installWaterMode(require('Editors.Terrain.TerrainEditMode')) end)
-    if not terrainOK then hookLog('water-install-error',terrainError) end
     local helperOK,helperError=pcall(installPathHelper,require('Helpers.PathRampHelper'))
     if not helperOK then hookLog('helper-install-error',helperError) end
 end
@@ -1853,8 +1779,6 @@ Probe.OnWorldConfigure = function()
     lastPublishedData=nil
     persistenceAuditRecords,persistenceAuditOwner={},nil
     installBridgeCatalog('world-configure')
-    waterMode,waterCaptured=nil,{}
-    natureCaptured={}
     hookSeen,hookCount={},0
     persistenceNotices=0
     spans, indices = {}, {}

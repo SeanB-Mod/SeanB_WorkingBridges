@@ -37,7 +37,7 @@ static void navigation_reset(void){
 }
 static void navigation_topology(const char *value){
  if(!value||strncmp(value,"FP190 TOPOLOGY\n",15))return;
- size_t length=0;while(length<262144&&value[length]){unsigned char ch=(unsigned char)value[length];if(ch!='\n'&&ch!='\r'&&(ch<32||ch>126))return;length++;}if(length>=262144)return;
+ size_t length=0;while(length<WB_MAX_TOPOLOGY_BYTES&&value[length]){unsigned char ch=(unsigned char)value[length];if(ch!='\n'&&ch!='\r'&&(ch<32||ch>126))return;length++;}if(length>=WB_MAX_TOPOLOGY_BYTES)return;
  int published=0;
  if(guest_route_topology(value))published=bank_publish(value);else bank_reset();
  if(length>=32768){

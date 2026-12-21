@@ -12,7 +12,8 @@ typedef struct {
 } FPPausedThread;
 
 typedef struct {
-    unsigned count;
+    unsigned count, suspended;
+    LONG epoch;
     FPPausedThread threads[FP_PATCH_MAX_THREADS];
 } FPPause;
 
@@ -50,52 +51,57 @@ BOOL fp_patch_stack_clear(uintptr_t sp,const FPPatch *patches,unsigned count){
 }
 
 static void fp_resume_threads(FPPause *pause){
-    while(pause->count){
-        HANDLE thread=pause->threads[--pause->count].handle;
-        ResumeThread(thread); /* Undo exactly our own suspension count. */
-        CloseHandle(thread);
-    }
+    /* Restore every worker before closing handles. A rejected transaction
+       can own handles for threads it never suspended. */
+    while(pause->suspended) ResumeThread(pause->threads[--pause->suspended].handle);
+    while(pause->count) CloseHandle(pause->threads[--pause->count].handle);
 }
 
-/* Take another snapshot after suspending each newly observed thread. Stop only
-   after a complete pass finds none. This also catches threads created during
-   enumeration. Reject a busy instruction or an inaccessible thread. */
+static volatile LONG thread_epoch;
+void fp_note_thread_start(void){ InterlockedIncrement(&thread_epoch); }
+
+/* Open every handle before pausing anyone. A thread arriving during
+   enumeration or stack checks invalidates this attempt. The epoch detects
+   DLL attach notifications, it cannot prevent starts during the final write. */
 static BOOL fp_pause_threads(FPPause *pause,const FPPatch *patches,unsigned count){
-    DWORD process=GetCurrentProcessId(), current=GetCurrentThreadId();
-    for(unsigned pass=0;pass<4;pass++){
-        HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);
-        if(snapshot==INVALID_HANDLE_VALUE)break;
-        THREADENTRY32 entry={.dwSize=sizeof(entry)};
-        BOOL valid=Thread32First(snapshot,&entry);
-        unsigned before=pause->count;
-        BOOL failed=!valid, self_seen=FALSE;
-        while(valid){
-            if(entry.th32OwnerProcessID==process && entry.th32ThreadID==current)self_seen=TRUE;
-            if(entry.th32OwnerProcessID==process && entry.th32ThreadID!=current){
-                unsigned i=0;
-                while(i<pause->count && pause->threads[i].id!=entry.th32ThreadID)i++;
-                if(i==pause->count){
-                    if(i==FP_PATCH_MAX_THREADS){failed=TRUE;break;}
-                    HANDLE h=OpenThread(THREAD_SUSPEND_RESUME|THREAD_GET_CONTEXT|THREAD_QUERY_INFORMATION,
-                                        FALSE,entry.th32ThreadID);
-                    if(!h){failed=TRUE;break;}
-                    if(SuspendThread(h)==(DWORD)-1){CloseHandle(h);failed=TRUE;break;}
-                    pause->threads[pause->count++]=(FPPausedThread){entry.th32ThreadID,h};
-                    CONTEXT context={.ContextFlags=CONTEXT_CONTROL};
-                    if(!GetThreadContext(h,&context)||fp_patch_intersects(patches,count,(uintptr_t)context.Rip)||
-                       !fp_patch_stack_clear((uintptr_t)context.Rsp,patches,count)){
-                        failed=TRUE;break;
-                    }
+    DWORD process=GetCurrentProcessId(),current=GetCurrentThreadId();
+    pause->epoch=InterlockedCompareExchange(&thread_epoch,0,0);
+    HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);
+    if(snapshot==INVALID_HANDLE_VALUE)return FALSE;
+    THREADENTRY32 entry={.dwSize=sizeof(entry)};
+    BOOL self_seen=FALSE,complete=FALSE;
+    if(Thread32First(snapshot,&entry)){
+        do {
+            if(entry.th32OwnerProcessID==process){
+                DWORD id=entry.th32ThreadID;
+                if(id==current)self_seen=TRUE;
+                else {
+                    if(pause->count==FP_PATCH_MAX_THREADS)goto collected;
+                    HANDLE h=OpenThread(THREAD_SUSPEND_RESUME|THREAD_GET_CONTEXT|THREAD_QUERY_INFORMATION,FALSE,id);
+                    if(!h)goto collected;
+                    pause->threads[pause->count++]=(FPPausedThread){id,h};
+                    if(GetProcessIdOfThread(h)!=process)goto collected;
                 }
             }
             entry.dwSize=sizeof(entry);
-            valid=Thread32Next(snapshot,&entry);
-        }
-        if(!valid && GetLastError()!=ERROR_NO_MORE_FILES)failed=TRUE;
-        CloseHandle(snapshot);
-        if(failed||!self_seen)break;
-        if(before==pause->count)return TRUE;
+        }while(Thread32Next(snapshot,&entry));
+        complete=GetLastError()==ERROR_NO_MORE_FILES;
     }
+collected:
+    CloseHandle(snapshot);
+    if(!complete||!self_seen)goto busy;
+    for(unsigned i=0;i<pause->count;i++){
+        if(SuspendThread(pause->threads[i].handle)==(DWORD)-1)goto busy;
+        pause->suspended++;
+    }
+    for(unsigned i=0;i<pause->count;i++){
+        CONTEXT context={.ContextFlags=CONTEXT_CONTROL};
+        if(!GetThreadContext(pause->threads[i].handle,&context)||
+           fp_patch_intersects(patches,count,(uintptr_t)context.Rip)||
+           !fp_patch_stack_clear((uintptr_t)context.Rsp,patches,count))goto busy;
+    }
+    if(pause->epoch==InterlockedCompareExchange(&thread_epoch,0,0))return TRUE;
+busy:
     fp_resume_threads(pause);
     return FALSE;
 }
@@ -116,6 +122,14 @@ FPPatchResult fp_commit_patches(const FPPatch *patches,unsigned count,
     result=FP_PATCH_PROTECTION_FAILED;
     for(;writable<page_count;writable++)
         if(!VirtualProtect(pages[writable],page_size,PAGE_EXECUTE_READWRITE,&protections[writable]))goto restore;
+#ifdef WB_TEST_THREAD_START
+    extern void wb_test_before_commit(void);
+    wb_test_before_commit();
+#endif
+    /* Check again after all page protection work and before the first write. */
+    if(pause.epoch!=InterlockedCompareExchange(&thread_epoch,0,0)){
+        result=FP_PATCH_BUSY;goto restore;
+    }
     for(unsigned i=0;i<count;i++)memcpy(patches[i].address,patches[i].replacement,patches[i].width);
     result=FP_PATCH_INSTALLED;
     for(unsigned i=0;i<count;i++){

@@ -65,7 +65,7 @@ def repack(source, dest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("template", type=Path, help="Existing Working Bridges 1.0 mod folder")
+    parser.add_argument("template", type=Path, help="Existing Working Bridges 1.1 mod folder")
     parser.add_argument("cobra", type=Path, help="Cobra Tools checkout containing generated/")
     args = parser.parse_args()
     sys.path.insert(0, str(args.cobra.resolve()))
@@ -87,12 +87,13 @@ def main():
             shutil.copyfile(source / name, dest)
     shutil.copyfile(OUT / DLL, target / DLL)
     shutil.copyfile(ROOT / "Manifest.xml", target / "Manifest.xml")
-    archive = OUT / (MOD + "-1.1.zip")
+    archive = OUT / (MOD + "-1.2.zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for name in (*ASSETS, DLL, "Manifest.xml"):
             z.write(target / name, MOD + "/" + name)
     with zipfile.ZipFile(archive) as z:
-        if len(z.namelist()) != 8 or z.testzip() is not None:
+        expected = [MOD + "/" + name for name in (*ASSETS, DLL, "Manifest.xml")]
+        if sorted(z.namelist()) != sorted(expected) or z.testzip() is not None:
             raise ValueError("Package validation failed")
     print(archive)
 

@@ -22,6 +22,16 @@ local edge=camera.move(ravine,5,0,4,s,5,3)
 assert(edge.blocked and edge.surface and edge.z<=2);approx(edge.y,4)
 local under=camera.move(ravine,3,0,-20,nil,7,0)
 assert(not under.touched and not under.surface);approx(under.y,-20)
+-- The final section must work even when the first 511 are out of range.
+local many={}
+for i=1,512 do many[i]=span(tostring(i),4*i,4,0,4*i+4,4,0,2) end
+camera.publish(many,{})
+local last,section=camera.sample(2050,0,4)
+approx(last,4);assert(section.key=='512')
+-- A single unusually long walk must not tunnel through the edge guard.
+assert(camera.move(ravine,2050,0,4,section,2050,32).blocked)
+local join512=camera.move(ravine,2050,0,4,section,2046,0)
+assert(join512.surface and join512.surface.key=='511' and not join512.blocked)
 -- Ramps, adjacent sections and overlapping decks.
 camera.publish({span('ramp',0,4,0,10,9,0,2),span('join',10,9,0,14,9,0,2),span('upper',0,18,0,10,18,0,2)},{})
 local ramp=camera.move(ravine,-1,0,4,nil,5,0)

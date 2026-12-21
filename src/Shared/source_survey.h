@@ -84,16 +84,16 @@ static void observe_source_survey(void *views,void *owner){
     size_t count=(size_t)w.w*w.h;
     survey_attempts++;
     uint32_t *data=HeapAlloc(GetProcessHeap(),0,count*8);
-    size_t capacity=count*8+(size_t)w.h*48+128*240+2048;
+    size_t capacity=count*8+(size_t)w.h*48+WB_MAX_SPANS*240+2048;
     char *output=HeapAlloc(GetProcessHeap(),0,capacity);
     if(!data||!output){if(data)HeapFree(GetProcessHeap(),0,data);if(output)HeapFree(GetProcessHeap(),0,output);InterlockedExchange(&survey_enabled,0);ReleaseSRWLockExclusive(&survey_lock);return;}
     int valid=survey_copy(&g,&w,data)&&survey_copy(&g,&w,data+count);
     FPSurveyGrid after;
     if(!survey_grid(grid,&after)||after.flags!=g.flags||after.nx!=g.nx||after.nz!=g.nz||after.step!=g.step||after.ox!=g.ox||after.oz!=g.oz||generation!=atomic_load_explicit(&span_generation,memory_order_acquire))valid=0;
-    unsigned active=0;FPSpan active_geometry[128];
+    unsigned active=0;FPSpan active_geometry[WB_MAX_SPANS];
     if(valid){
         AcquireSRWLockShared(&span_lock);active=span_count;
-        if(active>128)valid=0;else memcpy(active_geometry,spans,active*sizeof(FPSpan));
+        if(active>WB_MAX_SPANS)valid=0;else memcpy(active_geometry,spans,active*sizeof(FPSpan));
         if(generation!=atomic_load_explicit(&span_generation,memory_order_acquire))valid=0;
         ReleaseSRWLockShared(&span_lock);
     }

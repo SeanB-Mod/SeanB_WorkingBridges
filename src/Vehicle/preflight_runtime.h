@@ -15,7 +15,10 @@ static uint64_t fphp_started_at;
 static void fphp_outcome(unsigned reason){
  static _Atomic unsigned reports;
  if(atomic_fetch_add(&reports,1)>=64)return;
- char text[128];snprintf(text,sizeof(text),"Ranger reachability %s reason=%u\r\n",reason?"failed":"approved",reason);
+ char text[192];
+ snprintf(text,sizeof(text),"Ranger reachability %s reason=%u%s ground=%u goal=%u waiting=%u\r\n",
+     reason?"failed":"approved",reason,reason==6+FPH_NO_ROUTE?" no-route":"",
+     atomic_load(&fphp_report_ground),atomic_load(&fphp_report_goal),atomic_load(&fphp_waiting));
  failure_log_line(text);
 }
 static void fphp_fail(unsigned reason){fphp_outcome(reason);atomic_store(&fphp_report_reason,reason);atomic_store(&fphp_last_reason,reason);atomic_store(&fphp_last_outcome,3);atomic_store(&fphp_status,3);}
@@ -55,7 +58,7 @@ static void fphp_cancel(void){
  fphp_started=0;atomic_store(&fphp_waiting,0);
 }
 static int fphp_bridges(const FPBankGraph*g,const FPHVProofSet*p,FPHIdentity id,FPHBridge*out,unsigned char*eligible){
- FPHNode nodes[FPH_NODES]={{1,0,0,0},{2,0,0,0}};unsigned nodes_count=2;
+ FPHNode *nodes=prepare_work.nodes;nodes[0]=(FPHNode){.id=1};nodes[1]=(FPHNode){.id=2};unsigned nodes_count=2;
  if(!g->valid||!g->bridges||g->bridges>FPH_SPANS)return 0;
  memset(eligible,0,FPH_NODES);eligible[0]=eligible[1]=1;
  for(unsigned i=0;i<g->bridges;i++){
@@ -88,10 +91,10 @@ static void fphp_prepare(void*local_service){
  unsigned revision=read_u32((void*)in->grid,0x824);atomic_store(&fphv_proof_grid,in->grid);atomic_store(&fphv_proof_native_revision,revision);
  FPHIdentity id={in->world,in->epoch,atomic_load(&bank_revision),atomic_load(&vp_surface_revision),in->serial,16,in->uid};
  if(!fphp_route.session.valid){
-  FPHVProofSet proof;AcquireSRWLockShared(&fphv_proof_lock);proof=fphv_proofs;ReleaseSRWLockShared(&fphv_proof_lock);
-  if(!proof.valid||proof.world!=id.world||proof.epoch!=id.epoch||proof.revision!=id.revision||proof.grid!=in->grid||proof.native_revision!=revision){atomic_store(&fphp_waiting,1);atomic_store(&fphv_proof_needed,1);return;}
-  fphv_background_refresh(&proof);atomic_store(&fphp_waiting,0);FPHBridge bridges[FPH_BRIDGES];unsigned char eligible[FPH_NODES];
-  if(!fphp_bridges(g,&proof,id,bridges,eligible)||!fphp_route_begin(&fphp_route,id,revision,in->source,in->goals,1,bridges,g->bridges,eligible,geometry.ox,geometry.oz,geometry.step,geometry.nx,geometry.nz)){fphp_fail(4);fphp_cancel();return;}
+  const FPHVProofSet *proof=prepare_proofs();
+  if(!proof->valid||proof->world!=id.world||proof->epoch!=id.epoch||proof->revision!=id.revision||proof->grid!=in->grid||proof->native_revision!=revision){atomic_store(&fphp_waiting,1);atomic_store(&fphv_proof_needed,1);return;}
+  fphv_background_refresh(proof);atomic_store(&fphp_waiting,0);FPHBridge *bridges=prepare_work.edges;unsigned char eligible[FPH_NODES];
+  if(!fphp_bridges(g,proof,id,bridges,eligible)||!fphp_route_begin(&fphp_route,id,revision,in->source,in->goals,1,bridges,g->bridges,eligible,geometry.ox,geometry.oz,geometry.step,geometry.nx,geometry.nz)){fphp_fail(4);fphp_cancel();return;}
  }
  /* The goal node represents ANY native foundation arrival cell. It is a
     terminal permission set, never a ground source or a driving waypoint. */
@@ -108,11 +111,11 @@ static void fphp_prepare(void*local_service){
  }
  /* Keep ground work through unrelated changes, but require a current physical
     deck scan before permission. Never translate a nav counter into approval. */
- FPHVProofSet refreshed;AcquireSRWLockShared(&fphv_proof_lock);refreshed=fphv_proofs;ReleaseSRWLockShared(&fphv_proof_lock);
- int deck_current=refreshed.valid&&refreshed.world==id.world&&refreshed.epoch==id.epoch&&refreshed.revision==id.revision&&refreshed.grid==in->grid&&refreshed.native_revision==revision;
+ const FPHVProofSet *refreshed=prepare_proofs();
+ int deck_current=refreshed->valid&&refreshed->world==id.world&&refreshed->epoch==id.epoch&&refreshed->revision==id.revision&&refreshed->grid==in->grid&&refreshed->native_revision==revision;
  if(deck_current){
-  fphv_background_refresh(&refreshed);FPHBridge updated[FPH_BRIDGES];unsigned char eligible[FPH_NODES];
-  if(!fphp_bridges(g,&refreshed,id,updated,eligible)){fphp_fail(4);fphp_cancel();return;}
+  fphv_background_refresh(refreshed);FPHBridge *updated=prepare_work.edges;unsigned char eligible[FPH_NODES];
+  if(!fphp_bridges(g,refreshed,id,updated,eligible)){fphp_fail(4);fphp_cancel();return;}
   for(unsigned i=0;i<g->bridges;i++){
    FPHBridge*old=&fphp_route.session.bridge[i];
    if(memcmp(&old->a,&updated[i].a,sizeof(FPHNode))||memcmp(&old->b,&updated[i].b,sizeof(FPHNode))){fps_cancel(&fphp_route.session);return;}

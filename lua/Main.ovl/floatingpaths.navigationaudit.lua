@@ -78,7 +78,7 @@ local function survey(records,api,c)
  end
  local status='complete' 
  while cursor<=#queue do
-  if #queue>512 then status='truncated';break end
+  if #queue>2048 then status='truncated';break end
   local id=queue[cursor];cursor=cursor+1
   local ok,neighbours=pcall(c.GetJunctionConnections,c,id)
   if not ok or type(neighbours)~='table' then status='api-error';break end
@@ -87,7 +87,7 @@ local function survey(records,api,c)
    neighboursCount=neighboursCount+1
    if neighboursCount>64 then status='truncated';break end
    if not edges[connection] then
-    if count>=256 then status='truncated';break end
+    if count>=1024 then status='truncated';break end
     local valid,text=pcall(function()
      if c:IsConnection(connection)~=true then error('not connection') end
      local a,b=c:GetConnectionJunctions(connection)
@@ -126,7 +126,7 @@ local function survey(records,api,c)
 end
 local function endpointLines(records,api,ends)
  local activeCivilEng=liveAPI(records,api)
- local lines={'FP190 TOPOLOGY\n','COUNT '..tostring(#records)..' global_capacity128\n'}
+ local lines={'FP190 TOPOLOGY\n','COUNT '..tostring(#records)..' global_capacity512\n'}
  for i,r in ipairs(records)do
   local c=activeCivilEng or r.civileng
   if c and type(c.IsConnection)=='function' and type(c.GetConnectionJunctions)=='function' then
@@ -177,7 +177,7 @@ function M.AdvanceJunctionCheck(api,records)
   pcall(api.debug.AddCrashAnnotationString,'WorkingBridges/Corner8',
     'junction '..q.phase..' tick='..q.ticks..' spans='..#records..' '..msg)
  end
- if #records==0 or #records>128 then report('invalid count');return false end
+ if #records==0 or #records>512 then report('invalid count');return false end
  local ends={}
  local lines,why=endpointLines(records,api,ends)
  if not lines then report(why);return more end
@@ -214,7 +214,7 @@ function M.AdvanceJunctionCheck(api,records)
  end
  local snapshot=table.concat(lines)
  local action='unchanged'
- if missing>0 or #snapshot>=32768 then action='pending'
+ if missing>0 or #snapshot>=1048576 then action='pending'
  elseif snapshot~=lastGuestTopology then
   -- Correct late endpoint remaps without rebuilding ranger routes or moving guests.
   local ok=pcall(api.debug.AddCrashAnnotationString,'FloatingPathsGuestTopology/v1',snapshot)
@@ -224,7 +224,7 @@ function M.AdvanceJunctionCheck(api,records)
  return more
 end
 function M.Publish(records,api,force)
- if type(records)~='table' or #records>128 then return false,'global128-span capacity' end
+ if type(records)~='table' or #records>512 then return false,'global512-span capacity' end
  local signature={}
  for _,r in ipairs(records)do signature[#signature+1]=tostring(r.entity)..':'..tostring(r.line) end
  local key=table.concat(signature,';');if not force and key==last then return true end
@@ -232,7 +232,7 @@ function M.Publish(records,api,force)
  local lines,activeCivilEng=endpointLines(records,api)
  if not lines then return failed(key,activeCivilEng) end
  local guestTopology=table.concat(lines)
- if #guestTopology<32768 and guestTopology~=lastGuestTopology and api.debug and type(api.debug.AddCrashAnnotationString)=='function' then
+ if #guestTopology<1048576 and guestTopology~=lastGuestTopology and api.debug and type(api.debug.AddCrashAnnotationString)=='function' then
   local ok=pcall(api.debug.AddCrashAnnotationString,'FloatingPathsGuestTopology/v1',guestTopology)
   if ok then lastGuestTopology=guestTopology end
  end
@@ -247,10 +247,10 @@ function M.Publish(records,api,force)
  end
  local bytes=#table.concat(lines)
  for _,line in ipairs(network)do
-  if bytes+#line>=262144 then return failed(key,'topology message capacity') end
+  if bytes+#line>=1048576 then return failed(key,'topology message capacity') end
   lines[#lines+1]=line;bytes=bytes+#line
  end
- local message=table.concat(lines);if #message>=262144 then return failed(key,'topology message capacity') end
+ local message=table.concat(lines);if #message>=1048576 then return failed(key,'topology message capacity') end
  if not api.debug or type(api.debug.AddCrashAnnotationString)~='function' then return failed(key,'annotation unavailable') end
  if message~=lastMessage then
   local ok,why=pcall(api.debug.AddCrashAnnotationString,'FloatingPathsNavigation/v1',message)

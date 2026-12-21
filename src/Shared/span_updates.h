@@ -10,7 +10,7 @@ static int parse_spans(char *text,FPSpan *out,unsigned *count){
             *count=n;return 1;
         }
         FPSpan s;int used=0;
-        if(n>=128||sscanf(p,"S %f %f %f %f %f %f %f %n",
+        if(n>=WB_MAX_SPANS||sscanf(p,"S %f %f %f %f %f %f %f %n",
             &s.ax,&s.ay,&s.az,&s.bx,&s.by,&s.bz,&s.half_width,&used)!=7)return 0;
         if(p[used]&&p[used]!='\r')return 0;
         if(!isfinite(s.ax)||!isfinite(s.ay)||!isfinite(s.az)||
@@ -26,6 +26,28 @@ static int parse_spans(char *text,FPSpan *out,unsigned *count){
 static int fpnf_control_command(const char*value);
 #include "anchor_diagnostic_transport.h"
 #include "native_feed_runtime.h"
+/* Called under span_lock after validating the entire candidate. No reader
+   can see a partially copied buffer. Drop back to inline storage on reset. */
+#ifndef WB_ALLOC_SPANS
+#define WB_ALLOC_SPANS(bytes) HeapAlloc(GetProcessHeap(),0,(bytes))
+#endif
+static int replace_spans(const FPSpan *candidate,unsigned count){
+    if(count>WB_MAX_SPANS)return 0;
+    unsigned capacity=span_capacity;
+    FPSpan *next=spans;
+    if(!count){next=initial_spans;capacity=WB_INITIAL_SPANS;}
+    else if(count>capacity){
+        while(capacity<count)capacity*=2;
+        next=WB_ALLOC_SPANS(capacity*sizeof(*next));
+        if(!next)return 0;
+    }
+    if(count)memcpy(next,candidate,count*sizeof(*next));
+    if(next!=spans&&spans!=initial_spans)HeapFree(GetProcessHeap(),0,spans);
+    spans=next;span_capacity=capacity;span_count=count;
+    invalidate_span_cache();
+    return 1;
+}
+static void publish_span_text(const char *value,size_t n,char *text,FPSpan *candidate);
 static void bridge_annotation(const char *key,const char *value){
     /* Diagnostic only. Keep gameplay and other development logging unchanged. */
     if(key&&!strcmp(key,"WorkingBridges/Corner8")){
@@ -53,8 +75,8 @@ static void bridge_annotation(const char *key,const char *value){
     if(key&&!strcmp(key,"FloatingPathsGuestTopology/v1")){
         size_t length=0;
         if(!value)return;
-        while(length<32768&&value[length])length++;
-        if(length<32768)guest_route_topology(value);
+        while(length<WB_MAX_TOPOLOGY_BYTES&&value[length])length++;
+        if(length<WB_MAX_TOPOLOGY_BYTES)guest_route_topology(value);
         return;
     }
     if(key&&!strcmp(key,"FloatingPathsNavigation/v1")){navigation_topology(value);return;}
@@ -95,9 +117,17 @@ static void bridge_annotation(const char *key,const char *value){
         original_annotation(key,value);return;
     }
     if(!value)return;
-    size_t n=0;while(n<32768&&value[n])n++;
-    if(n==32768){log_line("FP24: oversized span message rejected\r\n");return;}
-    char text[32768];FPSpan candidate[128];unsigned count=0;
+    size_t n=0;while(n<WB_MAX_SPAN_BYTES&&value[n])n++;
+    if(n==WB_MAX_SPAN_BYTES){log_line("FP24: oversized span message rejected\r\n");return;}
+    /* The message length and the parsed array can together exceed the
+       callback stack. Allocate only for a changed publication. */
+    FPSpan *candidate=HeapAlloc(GetProcessHeap(),0,WB_MAX_SPANS*sizeof(FPSpan)+n+1);
+    if(!candidate){failure_log_line("Working Bridges span staging failed\r\n");return;}
+    publish_span_text(value,n,(char*)(candidate+WB_MAX_SPANS),candidate);
+    HeapFree(GetProcessHeap(),0,candidate);
+}
+static void publish_span_text(const char *value,size_t n,char *text,FPSpan *candidate){
+    unsigned count=0;
     memcpy(text,value,n+1);
     if(!parse_spans(text,candidate,&count)){
         log_line("FP24: malformed span message rejected\r\n");return;
@@ -107,8 +137,11 @@ static void bridge_annotation(const char *key,const char *value){
         ReleaseSRWLockExclusive(&span_lock);return;
     }
     unsigned previous_count=span_count;
-    memcpy(spans,candidate,count*sizeof(FPSpan));span_count=count;
-    invalidate_span_cache();
+    if(!replace_spans(candidate,count)){
+        ReleaseSRWLockExclusive(&span_lock);
+        failure_log_line("Working Bridges 1.2 span growth failed, previous snapshot retained\r\n");
+        return;
+    }
     if(FP_PLACEMENT_DIAGNOSTICS||!count||!previous_count){
         InterlockedExchange(&first_height_logged,0);
         InterlockedExchange(&slope_reason_logged,0);

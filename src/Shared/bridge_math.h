@@ -1,6 +1,7 @@
 #ifndef FP_BRIDGE_MATH_H
 #define FP_BRIDGE_MATH_H
 #include <math.h>
+#include "span_limits.h"
 typedef struct { float ax,ay,az,bx,by,bz,half_width; } FPSpan;
 #define FP_GUEST_EDGE_ALLOWANCE 0.75f
 /* Allow small pose variation at deck level, never a lift from a lower route. */

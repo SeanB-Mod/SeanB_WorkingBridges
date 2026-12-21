@@ -10,7 +10,7 @@ static _Atomic unsigned vp_surface_revision;
 typedef struct {
  unsigned valid,key,epoch,revision,world,count,surface,failed,failure_checks,progress_count,start_bridge,span_count,last_used;
  uintptr_t car,route,data;
- float start[3],progress_start[3],goal[2];FPSpan spans[128];FPVPPoint point[FP_VP_POINTS];
+ float start[3],progress_start[3],goal[2];FPSpan spans[WB_MAX_SPANS];FPVPPoint point[FP_VP_POINTS];
 } FPVPCache;
 static FPVPCache vp_cache[64];static SRWLOCK vp_lock=SRWLOCK_INIT;
 static FPVPWorkspace vp_workspaces[4];static _Atomic unsigned vp_workspace_busy[4];

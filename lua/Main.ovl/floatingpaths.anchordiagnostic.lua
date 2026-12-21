@@ -211,7 +211,7 @@ local function signature(records)
  return table.concat(rows,';')
 end
 local function snapshot(records,api)
- if type(records)~='table' or #records==0 or #records>128 then return nil end
+ if type(records)~='table' or #records==0 or #records>512 then return nil end
  local civil
  if api.world and type(api.world.GetWorldAPIs)=='function' then local ok,world=pcall(api.world.GetWorldAPIs);if ok and world then civil=world.civileng end end
  local rows,degree={},{}

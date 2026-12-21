@@ -46,13 +46,13 @@ static BOOL CALLBACK initialize_helper(PINIT_ONCE once,PVOID parameter,PVOID *co
     failure_log_line(resolution);
     attached=compatible?FP_BOOTSTRAP_INSTALL():startup_failure("game version");
     char message[400];
-    if(attached)snprintf(message,sizeof(message),"Working Bridges 1.1: %u guarded sites attached;queries=%u;allocations=%u;allocator=VirtualAlloc2;relay=%llx;range=%llx-%llx;source=%s\r\n",FP_SITE_COUNT,startup_queries,startup_allocations,(unsigned long long)relay_address,(unsigned long long)relay_low,(unsigned long long)relay_high,relay_source);
-    else snprintf(message,sizeof(message),"Working Bridges 1.1: native initialization failed;stage=%s;error=%lu;queries=%u;allocations=%u;allocator=VirtualAlloc2;range=%llx-%llx;call sites untouched\r\n",startup_stage,(unsigned long)startup_error,startup_queries,startup_allocations,(unsigned long long)relay_low,(unsigned long long)relay_high);
+    if(attached)snprintf(message,sizeof(message),"Working Bridges 1.2: %u guarded sites attached;queries=%u;allocations=%u;allocator=VirtualAlloc2;relay=%llx;range=%llx-%llx;source=%s\r\n",FP_SITE_COUNT,startup_queries,startup_allocations,(unsigned long long)relay_address,(unsigned long long)relay_low,(unsigned long long)relay_high,relay_source);
+    else snprintf(message,sizeof(message),"Working Bridges 1.2: native initialization failed;stage=%s;error=%lu;queries=%u;allocations=%u;allocator=VirtualAlloc2;range=%llx-%llx;call sites untouched\r\n",startup_stage,(unsigned long)startup_error,startup_queries,startup_allocations,(unsigned long long)relay_low,(unsigned long long)relay_high);
     failure_log_line(message);
-    snprintf(message,sizeof(message),"Working Bridges 1.1: pid=%lu;bootstrap event=%s;attempt=%u;retryable=%u\r\n",(unsigned long)GetCurrentProcessId(),startup_source,startup_runs,fp_bootstrap_retryable()?1u:0u);
+    snprintf(message,sizeof(message),"Working Bridges 1.2: pid=%lu;bootstrap event=%s;attempt=%u;retryable=%u\r\n",(unsigned long)GetCurrentProcessId(),startup_source,startup_runs,fp_bootstrap_retryable()?1u:0u);
     failure_log_line(message);
-    /* A relay-allocation failure has not patched any call site. Let the
-       second distinct frontend event retry InitOnce;other failures stay sealed. */
+    /* Allocation and busy-thread failures leave sites untouched. Allow
+       a bounded retry on a later frontend event. Other failures stay sealed. */
     return fp_bootstrap_retryable()?FALSE:TRUE;
 }
 static BOOL CALLBACK initialize_private_materials(PINIT_ONCE once,PVOID parameter,PVOID *context){
@@ -108,7 +108,7 @@ __declspec(dllexport) int FP_PrepareRelay(void *state){
     BOOL ok=InitOnceExecuteOnce(&prepare_relay_once,prepare_relay_callback,(PVOID)base,NULL);
     if(!ok)saved=GetLastError();
     char message[280];
-    snprintf(message,sizeof(message),"Working Bridges 1.1: early relay reservation=%s;error=%lu;hooks remain inactive;range=%llx-%llx\r\n",
+    snprintf(message,sizeof(message),"Working Bridges 1.2: early relay reservation=%s;error=%lu;hooks remain inactive;range=%llx-%llx\r\n",
              ok?"ready":"unavailable",(unsigned long)saved,(unsigned long long)relay_low,(unsigned long long)relay_high);
     failure_log_line(message);
     return ok?1:0;
@@ -174,5 +174,7 @@ __declspec(dllexport) int FP_MenuRetryKey(void *state){
 __declspec(dllexport) BOOL FP_IsAttached(void){return attached;}
 __declspec(dllexport) int FP_MaterialsReady(void *state){(void)state;return private_material_ready?1:0;}
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID reserved){
-    (void)reserved;if(reason==DLL_PROCESS_ATTACH){own_module=module;DisableThreadLibraryCalls(module);}return TRUE;
+    (void)reserved;if(reason==DLL_PROCESS_ATTACH){own_module=module;}
+    else if(reason==DLL_THREAD_ATTACH)fp_note_thread_start();
+    return TRUE;
 }

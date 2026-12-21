@@ -9,6 +9,10 @@
 typedef DWORD (WINAPI *FPTestLoop)(volatile LONG *);
 static FPTestLoop loop_fn;
 static volatile LONG stop_loop;
+#ifdef WB_TEST_THREAD_START
+static int simulate_start;
+void wb_test_before_commit(void){if(simulate_start)fp_note_thread_start();}
+#endif
 static HANDLE entered;
 static DWORD WINAPI looping_worker(void *unused){
     (void)unused;
@@ -59,6 +63,15 @@ int main(void){
     assert(fp_commit_patches(&patch,1,pages,1,info.dwPageSize,protections,&ready)==FP_PATCH_CHANGED);
     assert(!ready && page[0]==loop[0]);
     patch.original[0]^=1;
+#ifdef WB_TEST_THREAD_START
+    simulate_start=1;
+    assert(fp_commit_patches(&patch,1,pages,1,info.dwPageSize,protections,&ready)==FP_PATCH_BUSY);
+    assert(!ready && !memcmp(page,patch.original,patch.width));
+    MEMORY_BASIC_INFORMATION deferred;
+    assert(VirtualQuery(page,&deferred,sizeof(deferred)) && deferred.Protect==PAGE_EXECUTE_READ);
+    simulate_start=0;
+    puts("PASS late thread notification, deferred write and restored protection");
+#endif
     assert(fp_commit_patches(&patch,1,pages,1,info.dwPageSize,protections,&ready)==FP_PATCH_INSTALLED);
     assert(ready && !memcmp(page,patch.replacement,patch.width));
     MEMORY_BASIC_INFORMATION memory;

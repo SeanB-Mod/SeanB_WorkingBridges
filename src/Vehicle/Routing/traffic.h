@@ -99,13 +99,13 @@ static void fphv_traffic_poll(FPHVActor*a,uint64_t now){
  }
  AcquireSRWLockExclusive(&fphv_traffic_lock);fpf_sample(&fphv_flow,i,id.uid,point,now);fpf_release_gates(&fphv_flow,i,now);ReleaseSRWLockExclusive(&fphv_traffic_lock);
  if(moving){
-  FPTSpan future[FPH_BRIDGES];unsigned count=0;
+  FPTSpan *future=prepare_work.traffic;unsigned count=0;
   for(unsigned j=a->owner.index;j<a->owner.plan.count;j++)if(a->owner.plan.leg[j].kind==FPH_DECK){FPHVBridge*b=fphv_bridge(a,a->owner.plan.leg[j].bridge);if(!b||!fpt_append(future,&count,FPH_BRIDGES,fphv_traffic_span(&b->span)))return;}
   AcquireSRWLockExclusive(&fphv_traffic_lock);fpt_release_passed(&fphv_traffic,i,future,count,point);atomic_store(&a->traffic_holds,fphv_traffic.actor[i].holds);ReleaseSRWLockExclusive(&fphv_traffic_lock);return;
  }
  /* Observe all known physical occupants before any UID is allowed to start.
     Saved/manual occupants are blockers even without a fresh movement plan. */
- const FPBankGraph*g=bank_layout();FPTSpan occupied[FPH_BRIDGES];unsigned occupied_count=0;
+ const FPBankGraph*g=bank_layout();FPTSpan *occupied=prepare_work.traffic;unsigned occupied_count=0;
  if(g->valid&&g->world==a->world)for(unsigned j=0;j<g->bridges&&j<FPH_BRIDGES;j++){
   FPTSpan span=fphv_traffic_span(&g->bridge[j].span);
   if(span.half_width<FPF_WIDE&&!fpt_clear_of(span,point))occupied[occupied_count++]=span;
@@ -151,8 +151,7 @@ static int fphv_traffic_admit(FPHVActor*a){
  int direction=fphv_flow_direction(a,entry,bridge);
  FPFItem item={fphv_traffic_span(&bridge->span),0,0,0,0};
  FPFItem entrance=item;entrance.direction=direction;
- FPFActor observed={0};memcpy(observed.body,point,sizeof(point));observed.valid=1;
- if(!fpf_near(&observed,&entrance)&&current!=deck){
+ if(!fpf_near_point(point,&entrance)&&current!=deck){
   /* Any already occupied tail is retained, but it confers no future access. */
   AcquireSRWLockExclusive(&fphv_traffic_lock);fpt_prune_clear(&fphv_traffic,index,point);fpt_cancel_wait(&fphv_traffic,index);ReleaseSRWLockExclusive(&fphv_traffic_lock);
   atomic_store(&a->traffic_admitted,0);atomic_store(&a->traffic_waiting,0);a->traffic_offer_leg=UINT_MAX;atomic_store(&a->traffic_offer_intent,0);return 1;

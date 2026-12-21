@@ -78,5 +78,21 @@ static unsigned fphv_task_tag_epoch,fphv_task_tag_world,fphv_task_tag_overflow;
 static SRWLOCK fphv_request_lock=SRWLOCK_INIT,fphv_proof_lock=SRWLOCK_INIT;
 static SRWLOCK fphv_traffic_lock=SRWLOCK_INIT;static FPTraffic fphv_traffic;static FPFlow fphv_flow;
 static FPHVProofSet fphv_proofs,fphv_pending_proofs;
+/* The local-service callback can run on a 128 KiB game stack. Its route
+   work is sequential and no pointer into this workspace escapes the tick.
+   Skip a reentrant tick instead of waiting on game callbacks. */
+static SRWLOCK prepare_lock=SRWLOCK_INIT;
+static struct {
+ FPHVProofSet proof;
+ FPHBridge edges[FPH_BRIDGES];
+ FPHNode nodes[FPH_NODES];
+ FPTSpan traffic[FPH_BRIDGES];
+} prepare_work;
+static FPHVProofSet *prepare_proofs(void){
+ AcquireSRWLockShared(&fphv_proof_lock);
+ memcpy(&prepare_work.proof,&fphv_proofs,sizeof(prepare_work.proof));
+ ReleaseSRWLockShared(&fphv_proof_lock);
+ return &prepare_work.proof;
+}
 static _Atomic uint64_t fphv_intent;
 static _Atomic unsigned fphv_proof_needed,fphv_proof_background;

@@ -23,6 +23,8 @@ typedef enum {
     FP_PATCH_INSTALLED_PROTECTION_WARNING
 } FPPatchResult;
 
+void fp_note_thread_start(void);
+
 /* A conservative check for possible return addresses inside a patch. */
 BOOL fp_patch_stack_clear(uintptr_t sp,const FPPatch *patches,unsigned count);
 

@@ -2,15 +2,15 @@
    The native destination remains untouched. Geometric crossings never create
    graph edges. Endpoint choice uses a bounded, destination-keyed graph solve.
    No timers, heap allocation, memory-region queries or file logging. */
-#define FP_BANK_NODES 512
-#define FP_BANK_EDGES 256
+#define FP_BANK_NODES (2*FP_BANK_EDGES)
+#define FP_BANK_EDGES (2*WB_MAX_SPANS)
 typedef struct {uint64_t id;float x,y,z;} FPBankNode;
 typedef struct {uint64_t id;unsigned a,b;float length;} FPBankEdge;
 typedef struct {unsigned count;float p[17][2];} FPBankCurve;
 typedef struct {
     unsigned revision,world,nodes,edges,bridges,valid;
     FPBankNode node[FP_BANK_NODES];FPBankEdge edge[FP_BANK_EDGES];
-    FPRouteEdge bridge[128];FPBankCurve curve[FP_BANK_EDGES];unsigned curves_valid,widths_valid;float widths[FP_BANK_EDGES];
+    FPRouteEdge bridge[WB_MAX_SPANS];FPBankCurve curve[FP_BANK_EDGES];unsigned curves_valid,widths_valid;float widths[FP_BANK_EDGES];
 } FPBankGraph;
 static FPBankGraph bank_graph;
 static SRWLOCK bank_graph_lock=SRWLOCK_INIT;
@@ -36,35 +36,35 @@ static int bank_node(FPBankGraph*g,uint64_t id,float x,float y,float z){
     if(g->nodes==FP_BANK_NODES)return -1;
     unsigned i=g->nodes++;g->node[i]=(FPBankNode){id,x,y,z};return (int)i;
 }
-static int bank_publish(const char*text){
-    FPBankGraph g={0};const char*p=strstr(text,"\nNETWORK v1\n");
+static int bank_parse(const char*text,FPBankGraph *g){
+    const char*p=strstr(text,"\nNETWORK v1\n");
     if(!p){bank_reset();return 0;}p+=12;int complete=0;
     while(*p){
         const char*end=strchr(p,'\n');if(!end)break;
         if(!strncmp(p,"NETWORK_END ",12)){
             unsigned expected;int used=0;
-            complete=sscanf(p,"NETWORK_END complete %u%n",&expected,&used)==1&&p+used==end&&expected==g.edges;break;
+            complete=sscanf(p,"NETWORK_END complete %u%n",&expected,&used)==1&&p+used==end&&expected==g->edges;break;
         }
         unsigned long long id,a,b;float x,y,z,u,v,w,length;int used=0;
-        if(g.edges==FP_BANK_EDGES||sscanf(p,"E %llu %llu %llu %f %f %f %f %f %f %f%n",&id,&a,&b,&x,&y,&z,&u,&v,&w,&length,&used)!=10||p+used!=end||a==b||!isfinite(length)||length<=0||length>100000)break;
-        int ai=bank_node(&g,a,x,y,z),bi=bank_node(&g,b,u,v,w);if(ai<0||bi<0)break;
-        int duplicate=0;for(unsigned i=0;i<g.edges;i++)if(g.edge[i].id==id)duplicate=1;
+        if(g->edges==FP_BANK_EDGES||sscanf(p,"E %llu %llu %llu %f %f %f %f %f %f %f%n",&id,&a,&b,&x,&y,&z,&u,&v,&w,&length,&used)!=10||p+used!=end||a==b||!isfinite(length)||length<=0||length>100000)break;
+        int ai=bank_node(g,a,x,y,z),bi=bank_node(g,b,u,v,w);if(ai<0||bi<0)break;
+        int duplicate=0;for(unsigned i=0;i<g->edges;i++)if(g->edge[i].id==id)duplicate=1;
         if(!id||duplicate)break;
-        g.edge[g.edges++]=(FPBankEdge){id,(unsigned)ai,(unsigned)bi,length};p=end+1;
+        g->edge[g->edges++]=(FPBankEdge){id,(unsigned)ai,(unsigned)bi,length};p=end+1;
     }
-    if(!complete||!g.edges){bank_reset();return 0;}
+    if(!complete||!g->edges){bank_reset();return 0;}
     AcquireSRWLockShared(&guest_graph_lock);
-    g.bridges=guest_graph_count;memcpy(g.bridge,guest_graph,g.bridges*sizeof(FPRouteEdge));
+    g->bridges=guest_graph_count;memcpy(g->bridge,guest_graph,g->bridges*sizeof(FPRouteEdge));
     ReleaseSRWLockShared(&guest_graph_lock);
     /* Reject stale or incomplete surveys: every saved bridge endpoint must
        exist at its saved height, and the actual connection must be present. */
-    for(unsigned i=0;i<g.bridges;i++){
-        FPRouteEdge*e=&g.bridge[i];int a=-1,b=-1;
-        for(unsigned j=0;j<g.nodes;j++){if(g.node[j].id==e->a)a=(int)j;if(g.node[j].id==e->b)b=(int)j;}
+    for(unsigned i=0;i<g->bridges;i++){
+        FPRouteEdge*e=&g->bridge[i];int a=-1,b=-1;
+        for(unsigned j=0;j<g->nodes;j++){if(g->node[j].id==e->a)a=(int)j;if(g->node[j].id==e->b)b=(int)j;}
         if(a<0||b<0){bank_reset();return 0;}
-        FPBankNode*na=&g.node[a],*nb=&g.node[b];FPSpan*s=&e->span;
+        FPBankNode*na=&g->node[a],*nb=&g->node[b];FPSpan*s=&e->span;
         if(fabsf(na->x-s->ax)>.02f||fabsf(na->y-s->ay)>.02f||fabsf(na->z-s->az)>.02f||fabsf(nb->x-s->bx)>.02f||fabsf(nb->y-s->by)>.02f||fabsf(nb->z-s->bz)>.02f){bank_reset();return 0;}
-        int found=0;for(unsigned j=0;j<g.edges;j++)if((g.edge[j].a==(unsigned)a&&g.edge[j].b==(unsigned)b)||(g.edge[j].b==(unsigned)a&&g.edge[j].a==(unsigned)b))found=1;
+        int found=0;for(unsigned j=0;j<g->edges;j++)if((g->edge[j].a==(unsigned)a&&g->edge[j].b==(unsigned)b)||(g->edge[j].b==(unsigned)a&&g->edge[j].a==(unsigned)b))found=1;
         if(!found){bank_reset();return 0;}
     }
     /* Optional bounded geometry section. Only a complete, endpoint-checked
@@ -73,48 +73,56 @@ static int bank_publish(const char*text){
     if(cp){cp+=11;unsigned curves=0;int good=0;
         while(*cp){const char*end=strchr(cp,'\n');if(!end)break;
             if(!strncmp(cp,"CURVES_END ",11)){unsigned expected;int used=0;
-                good=sscanf(cp,"CURVES_END complete %u%n",&expected,&used)==1&&cp+used==end&&expected==g.edges&&curves==g.edges;break;}
+                good=sscanf(cp,"CURVES_END complete %u%n",&expected,&used)==1&&cp+used==end&&expected==g->edges&&curves==g->edges;break;}
             if(!strncmp(cp,"L ",2)){
                 unsigned long long id;int used=0,ei=-1;
                 if(sscanf(cp,"L %llu%n",&id,&used)!=1||cp+used!=end)break;
-                for(unsigned i=0;i<g.edges;i++)if(g.edge[i].id==id)ei=(int)i;
-                if(ei<0||g.curve[ei].count)break;
-                const FPBankEdge*e=&g.edge[ei];const FPBankNode*a=&g.node[e->a],*b=&g.node[e->b];
-                g.curve[ei]=(FPBankCurve){.count=2,.p={{a->x,a->z},{b->x,b->z}}};curves++;cp=end+1;continue;
+                for(unsigned i=0;i<g->edges;i++)if(g->edge[i].id==id)ei=(int)i;
+                if(ei<0||g->curve[ei].count)break;
+                const FPBankEdge*e=&g->edge[ei];const FPBankNode*a=&g->node[e->a],*b=&g->node[e->b];
+                g->curve[ei]=(FPBankCurve){.count=2,.p={{a->x,a->z},{b->x,b->z}}};curves++;cp=end+1;continue;
             }
             unsigned long long id;unsigned count;int used=0,ei=-1;
             if(sscanf(cp,"C %llu %u%n",&id,&count,&used)!=2||count<2||count>17)break;
-            for(unsigned i=0;i<g.edges;i++)if(g.edge[i].id==id)ei=(int)i;
-            if(ei<0||g.curve[ei].count)break;
-            FPBankCurve*c=&g.curve[ei];const char*q=cp+used;int valid=1;
+            for(unsigned i=0;i<g->edges;i++)if(g->edge[i].id==id)ei=(int)i;
+            if(ei<0||g->curve[ei].count)break;
+            FPBankCurve*c=&g->curve[ei];const char*q=cp+used;int valid=1;
             for(unsigned i=0;i<count;i++)for(unsigned k=0;k<2;k++){
                 char*next;float v=strtof(q,&next);if(next==q||next>end||!isfinite(v)||fabsf(v)>100000){valid=0;break;}c->p[i][k]=v;q=next;
             }
             if(!valid||q!=end)break;
-            const FPBankEdge*e=&g.edge[ei];const FPBankNode*a=&g.node[e->a],*b=&g.node[e->b];
+            const FPBankEdge*e=&g->edge[ei];const FPBankNode*a=&g->node[e->a],*b=&g->node[e->b];
             if(hypotf(c->p[0][0]-a->x,c->p[0][1]-a->z)>.25f||hypotf(c->p[count-1][0]-b->x,c->p[count-1][1]-b->z)>.25f)break;
             float arc=0;for(unsigned i=1;i<count;i++)arc+=hypotf(c->p[i][0]-c->p[i-1][0],c->p[i][1]-c->p[i-1][1]);
             if(!isfinite(arc)||arc<.001f||arc>e->length*1.1f+.5f)break;
             c->count=count;curves++;cp=end+1;
-        }g.curves_valid=(unsigned)good;
+        }g->curves_valid=(unsigned)good;
     }
     /* Optional API-reported width section. Missing/invalid widths disable
        vehicle graph planning without changing existing guest readiness. */
     const char*wp=strstr(text,"\nWIDTHS v1\n");
     if(wp){wp+=11;unsigned count=0;unsigned char seen[FP_BANK_EDGES]={0};
         while(*wp){const char*end=strchr(wp,'\n');if(!end)break;
-            if(!strncmp(wp,"WIDTHS_END ",11)){unsigned expected;char status[16]={0};int used=0;g.widths_valid=sscanf(wp,"WIDTHS_END %15s %u%n",status,&expected,&used)==2&&wp+used==end&&expected==count&&count>0&&((!strcmp(status,"complete")&&count==g.edges)||(!strcmp(status,"partial")&&count<g.edges));break;}
+            if(!strncmp(wp,"WIDTHS_END ",11)){unsigned expected;char status[16]={0};int used=0;g->widths_valid=sscanf(wp,"WIDTHS_END %15s %u%n",status,&expected,&used)==2&&wp+used==end&&expected==count&&count>0&&((!strcmp(status,"complete")&&count==g->edges)||(!strcmp(status,"partial")&&count<g->edges));break;}
             unsigned long long id;float width;int used=0,edge=-1;
             if(sscanf(wp,"W %llu %f%n",&id,&width,&used)!=2||wp+used!=end||!isfinite(width)||width<2||width>40)break;
-            for(unsigned i=0;i<g.edges;i++)if(g.edge[i].id==id)edge=(int)i;
-            if(edge<0||seen[edge])break;seen[edge]=1;g.widths[edge]=width;count++;wp=end+1;
+            for(unsigned i=0;i<g->edges;i++)if(g->edge[i].id==id)edge=(int)i;
+            if(edge<0||seen[edge])break;seen[edge]=1;g->widths[edge]=width;count++;wp=end+1;
         }
     }
-    if(g.widths_valid)for(unsigned i=0;i<g.bridges;i++)for(unsigned j=0;j<g.edges;j++)if((g.node[g.edge[j].a].id==g.bridge[i].a&&g.node[g.edge[j].b].id==g.bridge[i].b)||(g.node[g.edge[j].a].id==g.bridge[i].b&&g.node[g.edge[j].b].id==g.bridge[i].a))if(g.widths[j]>0&&fabsf(g.widths[j]-g.bridge[i].span.half_width*2)>.02f)g.widths[j]=0;
-    g.world=atomic_load(&guest_graph_world);g.valid=1;
+    if(g->widths_valid)for(unsigned i=0;i<g->bridges;i++)for(unsigned j=0;j<g->edges;j++)if((g->node[g->edge[j].a].id==g->bridge[i].a&&g->node[g->edge[j].b].id==g->bridge[i].b)||(g->node[g->edge[j].a].id==g->bridge[i].b&&g->node[g->edge[j].b].id==g->bridge[i].a))if(g->widths[j]>0&&fabsf(g->widths[j]-g->bridge[i].span.half_width*2)>.02f)g->widths[j]=0;
+    g->world=atomic_load(&guest_graph_world);g->valid=1;
     AcquireSRWLockExclusive(&bank_graph_lock);
-    if(!memcmp(&bank_graph,&g,sizeof(g))){ReleaseSRWLockExclusive(&bank_graph_lock);return 1;}
-    bank_graph=g;atomic_fetch_add(&bank_revision,1);ReleaseSRWLockExclusive(&bank_graph_lock);return 1;
+    if(!memcmp(&bank_graph,g,sizeof(*g))){ReleaseSRWLockExclusive(&bank_graph_lock);return 1;}
+    bank_graph=*g;atomic_fetch_add(&bank_revision,1);ReleaseSRWLockExclusive(&bank_graph_lock);return 1;
+}
+/* This is a layout publication, never a per-guest allocation. */
+static int bank_publish(const char*text){
+    FPBankGraph *graph=HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*graph));
+    if(!graph)return 0;
+    int result=bank_parse(text,graph);
+    HeapFree(GetProcessHeap(),0,graph);
+    return result;
 }
 static const FPBankGraph*bank_layout(void){
     unsigned revision=atomic_load(&bank_revision);
@@ -264,7 +272,7 @@ static int bank_direction(void*owner,unsigned row,const float*input,const void*p
         FPBankGoal*t=bank_goal(g,(void*)read_pointer(context,0xa8),goal);
         if(t){int active=bank_transit_follow(g,t,a,path,context,x,z,speed,out);if(active)return active==1;}
     }
-    uint64_t sole=0;int mixed=0,eligible=0,lower_path=0;float along[128]={0},lateral[128]={0};unsigned char inside[128]={0};
+    uint64_t sole=0;int mixed=0,eligible=0,lower_path=0;float along[WB_MAX_SPANS]={0},lateral[WB_MAX_SPANS]={0};unsigned char inside[WB_MAX_SPANS]={0};
     for(unsigned i=0;i<g->bridges;i++){
         const FPSpan*s=&g->bridge[i].span;float dx=s->bx-s->ax,dz=s->bz-s->az,l2=dx*dx+dz*dz;
         if(!isfinite(l2)||l2<.25f)continue;

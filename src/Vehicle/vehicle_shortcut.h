@@ -26,7 +26,7 @@ static int vehicle_shortcut_leaves_deck(const float*origin,const float*direction
  if(!isfinite(distance)||distance<1.f||distance>100000)return 0;
  float norm=0;for(unsigned k=0;k<3;k++){if(!isfinite(p[k])||!isfinite(direction[k]))return 0;norm+=direction[k]*direction[k];v[k]=direction[k]*distance;}
  if(norm<.9f||norm>1.1f)return 0;
- const FPSpanSnapshot*sp=cached_spans();FPShortcutInterval intervals[128];unsigned n=0;float reach=0;int covered=0;
+ const FPSpanSnapshot*sp=cached_spans();FPShortcutInterval intervals[WB_MAX_SPANS];unsigned n=0;float reach=0;int covered=0;
  for(unsigned i=0;i<sp->count;i++)if(shortcut_interval(&sp->spans[i],p,v,&intervals[n])){
   if(intervals[n].lo<=.00001f){covered=1;reach=fmaxf(reach,intervals[n].hi);}n++;
  }

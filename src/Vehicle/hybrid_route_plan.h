@@ -8,7 +8,8 @@
 #include <string.h>
 /* One extra internal edge for restarting a vehicle already on a span.
    Keep the existing ground evidence budget independent of park size. */
-#define FPH_SPANS 128u
+#include "../Shared/span_limits.h"
+#define FPH_SPANS WB_MAX_SPANS
 #define FPH_BRIDGES (FPH_SPANS+1u)
 #define FPH_GROUND_LIMIT 4356u
 #define FPH_NODES (FPH_BRIDGES*2u+2u)
@@ -41,19 +42,29 @@ static int fph_add(FPHNode*n,unsigned*count,FPHNode p){
  if(!fph_node_valid(p))return -1;for(unsigned i=0;i<*count;i++)if(n[i].id==p.id){if(fabs(n[i].x-p.x)>1e-6||fabs(n[i].y-p.y)>1e-6||fabs(n[i].z-p.z)>1e-6)return -1;return(int)i;}
  if(*count==FPH_NODES)return -1;n[*count]=p;return(int)(*count)++;
 }
-/* Matrix workspace belongs to caller, avoiding heap, native locks or a large
-   per-call stack. Nodes merge only by explicit ID and identical 3D position. */
-typedef struct {FPHNode node[FPH_NODES];uint16_t slot[FPH_NODES][FPH_NODES];
- unsigned char state[FPH_NODES][FPH_NODES];
- FPHLeg edges[1+FPH_GROUND_LIMIT+2*FPH_BRIDGES];} FPHWork;
-/* A compact index per pair avoids a full leg matrix per ranger.
-   Reserve one slot per ground result and two per directed bridge. */
-_Static_assert(FPH_GROUND_LIMIT+2*FPH_BRIDGES<=UINT16_MAX,"route index overflow");
+/* Store only directed pairs actually supplied by the caller. The number
+   of entries is bounded by ground results plus two directions per span.
+   No per-actor square matrix or allocation in the routing tick. */
+#define FPH_PAIRS (FPH_GROUND_LIMIT+2*FPH_BRIDGES)
+typedef struct {uint16_t to,next,slot;unsigned char state;} FPHPair;
+typedef struct {
+ FPHNode node[FPH_NODES];uint16_t head[FPH_NODES];unsigned used;
+ FPHPair pair[1+FPH_PAIRS];FPHLeg edges[1+FPH_PAIRS];
+} FPHWork;
+_Static_assert(FPH_PAIRS<=UINT16_MAX && FPH_NODES<=UINT16_MAX,"route index overflow");
+static FPHPair *fph_pair(FPHWork*w,unsigned from,unsigned to){
+ for(unsigned i=w->head[from];i;i=w->pair[i].next)
+  if(w->pair[i].to==to)return &w->pair[i];
+ if(w->used>=FPH_PAIRS)return NULL;
+ FPHPair *p=&w->pair[++w->used];
+ *p=(FPHPair){(uint16_t)to,w->head[from],0,FPH_UNKNOWN};
+ w->head[from]=(uint16_t)w->used;return p;
+}
 static unsigned fph_solve(const FPHRequest*r,FPHWork*w,FPHPlan*out){
  if(!out)return FPH_INVALID;memset(out,0,sizeof(*out));out->status=FPH_INVALID;
  if(!r||!w||!r->identity.world||!r->identity.epoch||!r->identity.intent||!r->identity.profile||!r->identity.uid||r->bridges>FPH_BRIDGES||r->ground_count>FPH_GROUND_LIMIT||
    (r->bridges&&!r->bridge)||(r->ground_count&&!r->ground)||!isfinite(r->vehicle_radius)||r->vehicle_radius<=0||!isfinite(r->edge_margin)||r->edge_margin<0)return out->status;
- memset(w,0,sizeof(*w));unsigned count=0;int start=fph_add(w->node,&count,r->start),goal=fph_add(w->node,&count,r->goal);if(start<0||goal<0)return out->status;
+ w->used=0;memset(w->head,0,sizeof(w->head));unsigned count=0;int start=fph_add(w->node,&count,r->start),goal=fph_add(w->node,&count,r->goal);if(start<0||goal<0)return out->status;
  out->identity=r->identity;out->goal=r->goal;
  for(unsigned i=0;i<r->bridges;i++){
   const FPHBridge*b=&r->bridge[i];if(!b->id||b->a.id==b->b.id||b->state>FPH_APPROVED||b->directions>3||!isfinite(b->half_width)||b->half_width<=0)return out->status;
@@ -66,41 +77,54 @@ static unsigned fph_solve(const FPHRequest*r,FPHWork*w,FPHPlan*out){
   const FPHGround*g=&r->ground[i];int a=-1,b=-1;
   if(g->state>FPH_APPROVED||!g->from||!g->to||g->from==g->to)return out->status;
   for(unsigned j=0;j<count;j++){if(w->node[j].id==g->from)a=(int)j;if(w->node[j].id==g->to)b=(int)j;}
-  if(a<0||b<0)return out->status;if(w->slot[a][b])return out->status;
-  w->slot[a][b]=(uint16_t)(1+i);
+  if(a<0||b<0)return out->status;FPHPair *pair=fph_pair(w,a,b);if(!pair||pair->slot)return out->status;
+  pair->slot=(uint16_t)(1+i);
   if(!fph_identity(g->identity,r->identity)||g->policy!=FPH_STOCK_GROUND)continue;
-  w->state[a][b]=g->state;
+  pair->state=g->state;
   if(g->state==FPH_APPROVED){if(!g->native_request||!isfinite(g->cost)||g->cost<=0)return out->status;w->edges[1+i]=(FPHLeg){FPH_GROUND,g->from,g->to,0,g->native_request,g->cost};}
  }
  for(unsigned i=0;i<r->bridges;i++){
   const FPHBridge*b=&r->bridge[i];int a=-1,z=-1;for(unsigned j=0;j<count;j++){if(w->node[j].id==b->a.id)a=(int)j;if(w->node[j].id==b->b.id)z=(int)j;}
   if(!fph_identity(b->identity,r->identity)||b->state==FPH_UNKNOWN){unsigned directions=b->directions?b->directions:3;
-   if((directions&1)&&w->state[a][z]!=FPH_APPROVED)w->state[a][z]=FPH_UNKNOWN;
-   if((directions&2)&&w->state[z][a]!=FPH_APPROVED)w->state[z][a]=FPH_UNKNOWN;
+   for(unsigned d=0;d<2;d++)if(directions&(1u<<d)){
+    FPHPair *pair=fph_pair(w,d?z:a,d?a:z);if(!pair)return out->status;
+    if(pair->state!=FPH_APPROVED)pair->state=FPH_UNKNOWN;
+   }
    continue;
   }
   if(b->state!=FPH_APPROVED||b->half_width<r->vehicle_radius+r->edge_margin)continue;
   double cost=hypot(hypot(b->b.x-b->a.x,b->b.z-b->a.z),b->b.y-b->a.y);if(!isfinite(cost)||cost<.01)return out->status;
   for(unsigned direction=0;direction<2;direction++)if(b->directions&(1u<<direction)){
    unsigned from=(unsigned)(direction?z:a),to=(unsigned)(direction?a:z);FPHLeg leg={FPH_DECK,w->node[from].id,w->node[to].id,b->id,0,cost};
-   if(w->state[from][to]!=FPH_APPROVED||cost<w->edges[w->slot[from][to]].cost){
+   FPHPair *pair=fph_pair(w,from,to);if(!pair)return out->status;
+   if(pair->state!=FPH_APPROVED||cost<w->edges[pair->slot].cost){
     unsigned slot=1+FPH_GROUND_LIMIT+2*i+direction;
-    w->state[from][to]=FPH_APPROVED;w->slot[from][to]=(uint16_t)slot;w->edges[slot]=leg;}
+    pair->state=FPH_APPROVED;pair->slot=(uint16_t)slot;w->edges[slot]=leg;}
   }
  }
- double dist[FPH_NODES];unsigned previous[FPH_NODES],used[FPH_NODES]={0};for(unsigned i=0;i<count;i++){dist[i]=INFINITY;previous[i]=FPH_NODES;}dist[start]=0;
+ double dist[FPH_NODES];unsigned previous[FPH_NODES],leg_slot[FPH_NODES],used[FPH_NODES]={0};for(unsigned i=0;i<count;i++){dist[i]=INFINITY;previous[i]=FPH_NODES;}dist[start]=0;
  for(unsigned step=0;step<count;step++){
   unsigned u=FPH_NODES;double best=INFINITY;for(unsigned i=0;i<count;i++)if(!used[i]&&dist[i]<best){best=dist[i];u=i;}
   if(u==FPH_NODES)break;if(u==(unsigned)goal)break;used[u]=1;
-  for(unsigned v=0;v<count;v++)if(!used[v]&&w->state[u][v]==FPH_APPROVED){double next=dist[u]+w->edges[w->slot[u][v]].cost;if(next<dist[v]){dist[v]=next;previous[v]=u;}}
+  for(unsigned i=w->head[u];i;i=w->pair[i].next){
+   FPHPair *p=&w->pair[i];unsigned v=p->to;
+   if(!used[v]&&p->state==FPH_APPROVED){
+    double next=dist[u]+w->edges[p->slot].cost;
+    if(next<dist[v]){dist[v]=next;previous[v]=u;leg_slot[v]=p->slot;}
+   }
+  }
  }
  if(!isfinite(dist[goal])){
   /* An approved route can be chosen without querying every alternative. To
      declare NO_ROUTE, however, all reachable ground alternatives must be known. */
-  unsigned unresolved=0;for(unsigned i=0;i<count;i++)if(isfinite(dist[i]))for(unsigned j=0;j<count;j++)if(i!=j&&w->state[i][j]==FPH_UNKNOWN)unresolved=1;
+  unsigned unresolved=0;for(unsigned i=0;i<count;i++)if(isfinite(dist[i])){
+   unsigned known=0;
+   for(unsigned k=w->head[i];k;k=w->pair[k].next)if(w->pair[k].state!=FPH_UNKNOWN)known++;
+   if(known<count-1){unresolved=1;break;}
+  }
   out->status=unresolved?FPH_WAIT_PROOFS:FPH_NO_ROUTE;return out->status;
  }
  unsigned back[FPH_NODES],n=0,at=(unsigned)goal;while(at!=(unsigned)start){if(n==FPH_LEGS||previous[at]>=count)return out->status;back[n++]=at;at=previous[at];}
- for(unsigned i=0;i<n;i++){unsigned to=back[n-1-i],from=previous[to];out->leg[i]=w->edges[w->slot[from][to]];}out->count=n;out->cost=dist[goal];out->status=FPH_ROUTE;return out->status;
+ for(unsigned i=0;i<n;i++){unsigned to=back[n-1-i];out->leg[i]=w->edges[leg_slot[to]];}out->count=n;out->cost=dist[goal];out->status=FPH_ROUTE;return out->status;
 }
 #endif

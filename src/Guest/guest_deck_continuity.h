@@ -45,7 +45,7 @@ static void deck_guest_write(size_t slot,FPDeckGuest state){
     }
     ReleaseSRWLockExclusive(lock);
 }
-typedef struct {unsigned generation,revision;uint64_t a[128],b[128];} FPDeckTopology;
+typedef struct {unsigned generation,revision;uint64_t a[WB_MAX_SPANS],b[WB_MAX_SPANS];} FPDeckTopology;
 static _Thread_local FPDeckTopology deck_topology;
 static const FPDeckTopology*deck_topology_for(const FPSpanSnapshot*s){
     FPDeckTopology*t=&deck_topology;unsigned rev=atomic_load(&guest_graph_revision);

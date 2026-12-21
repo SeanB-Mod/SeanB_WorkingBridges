@@ -19,7 +19,9 @@ typedef struct {
  uint64_t uid,observed;double body[3];unsigned valid,count,wants;
  FPFItem item[FPT_HELD],want[FPH_BRIDGES];
 } FPFActor;
-typedef struct {uint64_t world,epoch;FPFActor actor[FPT_ACTORS];} FPFlow;
+typedef struct {uint64_t world,epoch;FPFActor actor[FPT_ACTORS];
+ /* Temporary reservation copies share the caller's traffic lock. */
+ FPTSpan pending[FPT_HELD];FPFItem metadata[FPT_HELD];} FPFlow;
 static void fpf_world(FPFlow*f,const FPTraffic*t){
  if(f->world!=t->world||f->epoch!=t->epoch){memset(f,0,sizeof(*f));f->world=t->world;f->epoch=t->epoch;}
 }
@@ -36,17 +38,20 @@ static double fpf_along(FPTSpan s,const double p[3]){double dx=s.bx-s.ax,dz=s.bz
 /* Tickets and access exist only at the next physical entrance. An actor
    elsewhere in the park cannot close a convoy or own a future bridge. */
 #define FPF_APPROACH 24.0
-static int fpf_near(const FPFActor*a,const FPFItem*m){
- if(!a||!a->valid||!m)return 0;
- if(!fpt_clear_of(m->span,a->body))return 1;
+static int fpf_near_point(const double *body,const FPFItem*m){
+ if(!body||!m)return 0;
+ if(!fpt_clear_of(m->span,body))return 1;
  double x=m->direction<0?m->span.bx:m->span.ax,z=m->direction<0?m->span.bz:m->span.az,y=m->direction<0?m->span.by:m->span.ay;
- if(!m->direction&&hypot(a->body[0]-m->span.bx,a->body[2]-m->span.bz)<hypot(a->body[0]-x,a->body[2]-z)){x=m->span.bx;z=m->span.bz;y=m->span.by;}
- double d=hypot(a->body[0]-x,a->body[2]-z);
- return d<=FPF_APPROACH&&fabs(a->body[1]-y)<=fmax(3.5,.7*d+1.5);
+ if(!m->direction&&hypot(body[0]-m->span.bx,body[2]-m->span.bz)<hypot(body[0]-x,body[2]-z)){x=m->span.bx;z=m->span.bz;y=m->span.by;}
+ double d=hypot(body[0]-x,body[2]-z);
+ return d<=FPF_APPROACH&&fabs(body[1]-y)<=fmax(3.5,.7*d+1.5);
+}
+static int fpf_near(const FPFActor*a,const FPFItem*m){
+ return a&&a->valid&&fpf_near_point(a->body,m);
 }
 static int fpf_offer(FPTraffic*t,FPFlow*f,unsigned i,uint64_t uid,const FPFItem*items,unsigned n){
  if(i>=FPT_ACTORS||n>1||(n&&!items))return 0;
- FPTSpan spans[FPH_BRIDGES];for(unsigned j=0;j<n;j++){
+ FPTSpan spans[1];for(unsigned j=0;j<n;j++){
   if(!fpt_valid(items[j].span)||items[j].direction < -1||items[j].direction>1||items[j].entry||items[j].exit||items[j].dual>1)return 0;
   double len=hypot(items[j].span.bx-items[j].span.ax,items[j].span.bz-items[j].span.az);
   if(items[j].dual&&(!items[j].direction||items[j].span.half_width<FPF_WIDE||len<FPF_MIN_LENGTH))return 0;
@@ -89,9 +94,9 @@ static int fpf_try(FPTraffic*t,FPFlow*f,unsigned i,uint64_t now){
    }
   }
  }
- FPTSpan all[FPT_HELD];unsigned count=a->holds;memcpy(all,a->held,count*sizeof(*all));
+ FPTSpan *all=f->pending;unsigned count=a->holds;memcpy(all,a->held,count*sizeof(*all));
  for(unsigned j=0;j<flow->wants;j++)if(!fpt_append(all,&count,FPT_HELD,flow->want[j].span))return -1;
- FPFItem meta[FPT_HELD];unsigned mn=0;
+ FPFItem *meta=f->metadata;unsigned mn=0;
  for(unsigned j=0;j<flow->count;j++){unsigned held=0;for(unsigned k=0;k<a->holds;k++)held|=fpt_same(flow->item[j].span,a->held[k]);if(held)meta[mn++]=flow->item[j];}
  for(unsigned j=0;j<flow->wants;j++){
   unsigned k=0;for(;k<mn;k++)if(fpt_same(meta[k].span,flow->want[j].span))break;

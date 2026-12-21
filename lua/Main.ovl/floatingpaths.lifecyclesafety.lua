@@ -11,20 +11,36 @@ function M.Install(main,co)
  if g.type(main)~='table' or g.type(main.CallOnContentEx)~='function' or
     g.type(co)~='table' or g.type(co.isyieldable)~='function' or g.type(co.running)~='function' then return false end
  local original=main.CallOnContentEx
+ -- Only recognise helpers defined inside this dispatcher. An arbitrary
+ -- callback on the same stack must still see the real coroutine.
+ local function nested(caller,owner)
+  return caller and owner and owner.linedefined and owner.linedefined>0 and
+   caller.source==owner.source and caller.linedefined>owner.linedefined and
+   caller.lastlinedefined<owner.lastlinedefined
+ end
  main.CallOnContentEx=function(...)
   if co.isyieldable() then return original(...)end
   local running=co.running
   local getinfo=g.debug and g.debug.getinfo
   if g.type(getinfo)=='function' then
+   local owner=getinfo(original,'S')
    co.running=function(...)
-    local caller=getinfo(2,'f')
-    if caller and caller.func==original then return nil end
+    if co.isyieldable() then return running(...) end
+    for depth=2,8 do
+     local caller=getinfo(depth,'fS')
+     if caller and caller.func==original then return nil end
+     if not nested(caller,owner) then break end
+    end
     return running(...)
    end
   else
    -- Some game Lua environments omit debug.getinfo. Retain the proven
    -- main-thread workaround in that environment.
-   co.running=function()return nil end
+   co.running=function(...)
+    local thread,isMain=running(...)
+    if not isMain then return thread,isMain end
+    return nil
+   end
   end
   local result=g.table.pack(g.pcall(original,...))
   co.running=running

@@ -10,7 +10,7 @@ typedef struct {
  uint64_t uid,ticket,blocker;unsigned wants,holds,admitted,fault;
  FPTSpan want[FPH_BRIDGES],held[FPT_HELD];
 } FPTActor;
-typedef struct {uint64_t world,epoch,next_ticket;FPTActor actor[FPT_ACTORS];} FPTraffic;
+typedef struct {uint64_t world,epoch,next_ticket;FPTActor actor[FPT_ACTORS];FPTSpan pending[FPH_BRIDGES];} FPTraffic;
 static int fpt_valid(FPTSpan s){
  const double v[]={s.ax,s.ay,s.az,s.bx,s.by,s.bz,s.half_width};
  for(unsigned i=0;i<7;i++)if(!isfinite(v[i])||fabs(v[i])>100000)return 0;
@@ -39,7 +39,7 @@ static void fpt_world(FPTraffic*t,uint64_t world,uint64_t epoch){
 }
 static int fpt_offer(FPTraffic*t,unsigned index,uint64_t uid,const FPTSpan*spans,unsigned count){
  if(index>=FPT_ACTORS||!uid||count>FPH_BRIDGES||(count&&!spans))return 0;
- FPTSpan clean[FPH_BRIDGES];unsigned n=0;for(unsigned i=0;i<count;i++)if(!fpt_append(clean,&n,FPH_BRIDGES,spans[i]))return 0;
+ FPTSpan *clean=t->pending;unsigned n=0;for(unsigned i=0;i<count;i++)if(!fpt_append(clean,&n,FPH_BRIDGES,spans[i]))return 0;
  FPTActor*a=&t->actor[index];if(a->uid&&a->uid!=uid)return 0;
  if(n&&!a->ticket&&t->next_ticket==UINT64_MAX)return 0;
  a->uid=uid;a->wants=n;a->admitted=0;a->blocker=0;memcpy(a->want,clean,n*sizeof(*clean));

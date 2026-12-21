@@ -4,7 +4,7 @@
 static int fphv_lane_restart(FPHVActor*a){
  for(unsigned i=0;i<FPG_SLOTS;i++)if(atomic_load(&a->session.broker.slot[i].state)!=FPG_FREE)return 0;
  FPSurveyGrid g;if(!survey_grid((void*)a->grid,&g))return -1;
- FPHBridge edges[FPH_BRIDGES];fphv_order_route_edges(a,edges);
+ FPHBridge *edges=prepare_work.edges;fphv_order_route_edges(a,edges);
  if(!fps_begin(&a->session,a->identity,a->native_revision,a->lane_start,a->lane_goal,edges,a->bridges,g.ox,g.oz,g.step,g.nx,g.nz))return -1;
  for(unsigned i=0;i<a->session.node_count;i++){FPHNode*n=&a->session.node[i];float y=fphv_terrain(a,n->x,n->z);a->session.ground_eligible[i]=(unsigned char)(isfinite(y)&&fabs(y-n->y)<=.25);}
  a->lane_restart_pending=0;return 1;

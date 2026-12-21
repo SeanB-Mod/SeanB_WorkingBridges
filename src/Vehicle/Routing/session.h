@@ -25,7 +25,7 @@ static int fphv_session(FPHVActor*a,const FPBankGraph*g,const FPHVProofSet*proof
     unusable until their actual current physical proof arrives. */
  if(!g->valid||g->world!=a->world||!g->bridges||g->bridges>FPH_SPANS)return 0;
  unsigned have_proof=proof->valid&&proof->epoch==a->epoch&&proof->world==a->world&&proof->revision==a->identity.revision&&proof->native_revision==a->native_revision&&proof->grid==a->grid;
- float body[3];if(!fphv_body(a,body)){a->reason=100+vehicle_body_stage;return -1;}FPHBridge edges[FPH_BRIDGES];a->bridges=0;
+ float body[3];if(!fphv_body(a,body)){a->reason=100+vehicle_body_stage;return -1;}FPHBridge *edges=prepare_work.edges;a->bridges=0;
  for(unsigned i=0;i<g->bridges;i++){
   const FPRouteEdge*b=&g->bridge[i];FPHVBridge*v=&a->bridge[a->bridges];const FPSpan*p=&b->span;const FPHVProof*found=NULL;
   for(unsigned j=0;have_proof&&j<proof->count;j++)if(fphv_span_equal(p,&proof->proof[j].span)){if(found)return -1;found=&proof->proof[j];}

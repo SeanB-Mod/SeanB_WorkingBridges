@@ -1,8 +1,8 @@
 /* Advance the request from the local path preparation callback. */
-static void fphv_prepare(void*local_service){
+static void fphv_prepare_tick(void*local_service){
  if(!fphv_ready||!atomic_load(&water_world_active))return;
  fphp_prepare(local_service);
- const FPBankGraph*g=bank_layout();FPHVProofSet proof;AcquireSRWLockShared(&fphv_proof_lock);proof=fphv_proofs;ReleaseSRWLockShared(&fphv_proof_lock);
+ const FPBankGraph*g=bank_layout();const FPHVProofSet *proof=NULL;
  AcquireSRWLockExclusive(&fphv_traffic_lock);fpt_world(&fphv_traffic,atomic_load(&guest_graph_world),atomic_load(&nature_world_epoch));fpf_world(&fphv_flow,&fphv_traffic);ReleaseSRWLockExclusive(&fphv_traffic_lock);
  uint64_t now=FPHV_NOW();unsigned query_budget=(now-fphv_last_query)>=20?2:0;
  for(unsigned i=0;i<FPHV_ACTORS;i++){
@@ -47,7 +47,8 @@ static void fphv_prepare(void*local_service){
    atomic_store(&a->phase,FPO_WAIT_PLAN);atomic_store(&a->proof_waiting,0);atomic_store(&a->event,0);atomic_store(&a->stop_ack,0);atomic_store(&a->stop_token,next);atomic_store(&a->stop_kind,1);fphv_clear(a->service,uid);atomic_store(&fphv_proof_needed,1);continue;
   }
   if(!a->initialized){
-   int result=fphv_session(a,g,&proof);if(!result){atomic_store(&a->proof_waiting,1);atomic_store(&fphv_proof_needed,1);continue;}atomic_store(&a->proof_waiting,0);
+   if(!proof)proof=prepare_proofs();
+   int result=fphv_session(a,g,proof);if(!result){atomic_store(&a->proof_waiting,1);atomic_store(&fphv_proof_needed,1);continue;}atomic_store(&a->proof_waiting,0);
    if(result<0){a->reason=a->reason?a->reason:2;fphv_finish(a,a->identity,0);continue;}
   }
   if(a->initialized)fphv_refresh_decks(a);
@@ -92,4 +93,10 @@ static void fphv_prepare(void*local_service){
   }
   atomic_store(&a->phase,state);atomic_store(&a->command,a->owner.command);
  }
+}
+
+static void fphv_prepare(void *local_service){
+ if(!TryAcquireSRWLockExclusive(&prepare_lock))return;
+ fphv_prepare_tick(local_service);
+ ReleaseSRWLockExclusive(&prepare_lock);
 }
