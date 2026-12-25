@@ -320,6 +320,7 @@ function M.Tick(records,api)
   else emit(job,r,api);job.index=job.index+1 end
  end
 end
+function M.Reset()job=nil;frame=0 end
 function M.Report(api)send(api,'H1 REPORT')end
 return M
 
@@ -331,6 +332,11 @@ local M={};local serial=0;local job;local pending,approved;local attempted=false
 local taskQueue={}
 local taskStats={0,0,0,0,0,0,0,0,0,0}
 local function send(api,text)return api and api.debug and type(api.debug.AddCrashAnnotationString)=='function' and pcall(api.debug.AddCrashAnnotationString,'FloatingPathsHybridDeck/v1',text)end
+function M.Reset(api)
+ -- Abandon old world references without calling into a destroyed task manager.
+ if job and not job.done then send(api,'P1 CANCEL')end
+ job=nil;taskQueue={}
+end
 local function exports()
  if attempted then return pending and approved end;attempted=true
  if not package or type(package.loadlib)~='function' then return false end
@@ -404,14 +410,29 @@ end
 function M.PatrolTick(api)
  if M.IsSelecting()then return false end
  local j=(job and not job.done)and job or taskQueue[1]
- if not j or not j.patrol then return false end
+ if not j then return false end
+ -- A restored visit may stop advancing while waiting for its callback.
+ -- Give the owner first chance. The HUD already services the same serialized
+ -- queue and can resume a stalled head without submitting a second query.
+ if not j.patrol then
+  j.hudWait=(j.hudWait or 0)+1
+  if j.hudWait<8 and taskAlive(j)then return false end
+ end
  return M.TaskTick(j.owner,api)
 end
-function M.HookPatrol(base,api)
+-- Read the current park on each visit. Loading a park and deleting the
+-- last span can both replace the table after the component was hooked.
+local function hasBridges(recordsSource)
+ local records=recordsSource and recordsSource()
+ return type(records)=='table' and #records>0
+end
+function M.HookPatrol(base,api,recordsSource)
  if type(base)~='table' or rawget(base,'_fpHybridPatrol') or type(base._VisitPost)~='function'then return end
  base._fpHybridPatrol=true;taskStats[1]=taskStats[1]+1
  local original=base._VisitPost
  base._VisitPost=function(self,uid,target,...)
+  -- With no bridge, keep the native callback and scheduling untouched.
+  if not hasBridges(recordsSource)then return original(self,uid,target,...)end
   taskStats[2]=taskStats[2]+1
   local flow=self.flowMotionAPI;local component=self.tComponents and self.tComponents[uid]
   if not exports()or not component or type(flow)~='table' and type(flow)~='userdata' or type(flow.CanGetToAnyNavDestinationForFoundation)~='function'then return original(self,uid,target,...)end
@@ -438,7 +459,7 @@ function M.HookPatrol(base,api)
  local shutdown=base.Shutdown
  if type(shutdown)=='function'then base.Shutdown=function(self,...)cancelTask(self,api);return shutdown(self,...)end end
 end
-function M.HookFoundation(base,api,advance)
+function M.HookFoundation(base,api,advance,recordsSource)
  if type(base)~='table' or base._fpHybridFoundation then return end
  base._fpHybridFoundation=true
  taskStats[1]=taskStats[1]+1
@@ -446,6 +467,7 @@ function M.HookFoundation(base,api,advance)
   local original=base[name]
   if type(original)=='function'then base[name]=function(self,...)
    taskStats[2]=taskStats[2]+1
+   if not hasBridges(recordsSource)then return original(self,...)end
    local world=self.tWorldAPIs;local flow=world and world.flowmotion
    if not exports() or not flow or type(flow.CanGetToAnyNavDestinationForFoundation)~='function' or type(self.entityID)~='number' or self.entityID<=0 then return original(self,...)end
    local proxy=setmetatable({}, {__index=flow})
@@ -464,6 +486,8 @@ function M.HookFoundation(base,api,advance)
  end
  local original=base.Advance
  if type(original)=='function'then base.Advance=function(self,...)
+  local head=(job and not job.done)and job or taskQueue[1]
+  if head and head.owner==self then head.hudWait=0 end
   if M.TaskTick(self,api) and advance then advance()end
   return original(self,...)
  end end
@@ -603,7 +627,12 @@ local function hybridRun(records,api)
 end
 HybridEditorDriver.Configure(hybridRun)
 function M.HybridTick(records,api)return HybridEditorDriver.HUD(records,api)end
-function M.HybridDriverReset()return HybridEditorDriver.Reset()end
+function M.HybridDriverReset(api)
+ hybridRecords=nil
+ HybridPreflight.Reset(api)
+ HybridUI.Reset()
+ return HybridEditorDriver.Reset()
+end
 function M.HybridBuildingHook(mode,api,recordsSource)return HybridEditorDriver.Hook(mode,api,recordsSource)end
 function M.HybridSelectionTick(api,records)
  if records then hybridRecords=records end
@@ -611,8 +640,8 @@ function M.HybridSelectionTick(api,records)
  if hybridRecords and HybridPreflight.IsSelecting() then HybridUI.Tick(hybridRecords,api)end
 end
 function M.HybridReport(api)HybridEditorDriver.Report(api);HybridPreflight.Report(api);return HybridUI.Report(api)end
-function M.HybridPatrolHook(base,api)return HybridPreflight.HookPatrol(base,api)end
+function M.HybridPatrolHook(base,api,recordsSource)return HybridPreflight.HookPatrol(base,api,recordsSource)end
 function M.HybridTaskReportHook(base,api,kind)return HybridPreflight.HookTaskReport(base,api,kind)end
-function M.HybridFoundationHook(base,api)return HybridPreflight.HookFoundation(base,api)end
+function M.HybridFoundationHook(base,api,recordsSource)return HybridPreflight.HookFoundation(base,api,nil,recordsSource)end
 function M.HybridPreflightHook(mode,api,recordsSource)return HybridPreflight.Hook(mode,api,function()M.HybridSelectionTick(api,recordsSource and recordsSource())end)end
 return M

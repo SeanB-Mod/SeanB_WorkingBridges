@@ -1641,11 +1641,11 @@ Probe.AddLuaHooks=function(add)
     end)
     add('Components.RangerTeamPatrolAutomator',function(base)
         local ok,diagnostic=pcall(require,'FloatingPaths.AnchorDiagnostic')
-        if ok then diagnostic.HybridPatrolHook(base,api)end
+        if ok then diagnostic.HybridPatrolHook(base,api,function()return committed end)end
     end)
     add('Components.MaintenanceTeamPatrolAutomator',function(base)
         local ok,diagnostic=pcall(require,'FloatingPaths.AnchorDiagnostic')
-        if ok then diagnostic.HybridPatrolHook(base,api)end
+        if ok then diagnostic.HybridPatrolHook(base,api,function()return committed end)end
     end)
     add('VehicleTasks.ScanDinosaur',function(base)
         local ok,diagnostic=pcall(require,'FloatingPaths.AnchorDiagnostic')
@@ -1707,8 +1707,8 @@ Probe.OnWorldActivation=function(...)
     pcall(function()
         local diagnostic=require('FloatingPaths.AnchorDiagnostic')
         diagnostic.HybridFoundationHook(require('VehicleTasks.BaseVisitFoundation'),api,function()return committed end)
-        diagnostic.HybridPatrolHook(require('Components.RangerTeamPatrolAutomator'),api)
-        diagnostic.HybridPatrolHook(require('Components.MaintenanceTeamPatrolAutomator'),api)
+        diagnostic.HybridPatrolHook(require('Components.RangerTeamPatrolAutomator'),api,function()return committed end)
+        diagnostic.HybridPatrolHook(require('Components.MaintenanceTeamPatrolAutomator'),api,function()return committed end)
         for kind,name in ipairs({'ScanDinosaur','MedicateDinosaur','ReturnToSpawnPoint'})do
             pcall(function()diagnostic.HybridTaskReportHook(require('VehicleTasks.'..name),api,kind)end)
         end
@@ -1772,7 +1772,7 @@ Probe.Setup = function()
 end
 Probe.OnWorldConfigure = function()
     hybridDeckTick=nil;hybridRetryRemaining=0
-    pcall(function()require('FloatingPaths.AnchorDiagnostic').HybridDriverReset()end)
+    pcall(function()require('FloatingPaths.AnchorDiagnostic').HybridDriverReset(api)end)
     if preparedNativeHelper and type(preparedNativeHelper.Seal)=='function' then pcall(preparedNativeHelper.Seal)end
     local ok,tool=pcall(require,'FloatingPaths.BridgeTool')
     if ok then tool.Reset()end

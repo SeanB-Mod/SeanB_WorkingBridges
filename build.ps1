@@ -16,7 +16,7 @@ $flags = @('-lbcrypt','-DFP_DINOSAUR_WATER_ROUTE_PROBE=1', '-DFP_DINO_REGION_DEC
 if ($Lua) {
     Push-Location $PSScriptRoot
     try {
-        foreach ($test in 'test_bridge_camera','test_lifecycle_safety','test_environment_isolation','test_bridge_capacity') {
+        foreach ($test in 'test_bridge_camera','test_lifecycle_safety','test_environment_isolation','test_bridge_capacity','test_vehicle_reload') {
             & $Lua "src/Tests/$test.lua" out
             if ($LASTEXITCODE) { throw "$test failed" }
         }

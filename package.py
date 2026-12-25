@@ -87,7 +87,7 @@ def main():
             shutil.copyfile(source / name, dest)
     shutil.copyfile(OUT / DLL, target / DLL)
     shutil.copyfile(ROOT / "Manifest.xml", target / "Manifest.xml")
-    archive = OUT / (MOD + "-1.2.zip")
+    archive = OUT / (MOD + "-1.2.1.zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for name in (*ASSETS, DLL, "Manifest.xml"):
             z.write(target / name, MOD + "/" + name)

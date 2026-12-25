@@ -1,4 +1,6 @@
-# Working Bridges 1.2
+# Working Bridges 1.2.1
+
+This patch updates automatic Ranger and Maintenance patrols. Parks without bridges use the original vehicle checks. Loading a park clears pending bridge requests and the HUD can resume a stalled visit check. The native DLL and dinosaur behaviour remain at 1.2.
 
 Working Bridges adds elevated paths to Jurassic World Evolution 3. The path tool supports straight spans, rounded junctions, height adjustment with Alt and replacement of existing bridge styles. Guests, ranger vehicles and dinosaurs use separate movement and deck-support systems.
 
@@ -38,7 +40,7 @@ Use Python 3.11 and a checkout of [Cobra Tools](https://github.com/OpenNaja/cobr
     .\out\venv\Scripts\python.exe -m pip install "imageio>=2.26" "numpy>=1.26.4,<2" "pillow>=10.0.1" "bitarray~=2.9.2"
     .\out\venv\Scripts\python.exe package.py 'D:\Templates\SeanB_WorkingBridges' ..\cobra-tools
 
-Use an unpacked copy of the released 1.1 mod as the template. The script needs Main.ovl, Init.ovl, V0A32DWSCA0BH_.aux, FloatingPathsBridgeEffects.arc and both English Localised folders. It checks the Lua script inventory, including the separate first-person camera module, repacks changed scripts, verifies the payloads and creates out\SeanB_WorkingBridges-1.2.zip. The input template stays untouched. The generated native profile registry is checked in, so no historical game files are required for a normal compile.
+Use an unpacked copy of the released 1.1 mod as the template. The script needs Main.ovl, Init.ovl, V0A32DWSCA0BH_.aux, FloatingPathsBridgeEffects.arc and both English Localised folders. It checks the Lua script inventory, including the separate first-person camera module, repacks changed scripts, verifies the payloads and creates out\SeanB_WorkingBridges-1.2.1.zip. The input template stays untouched. The generated native profile registry is checked in, so no historical game files are required for a normal compile.
 
 ## Install and verify in game
 
@@ -65,7 +67,7 @@ If compatibility verification fails, avoid opening or saving parks that depend o
 | src/Tests | Offline tests for layout compatibility, allocation and movement |
 | lua/Init.ovl | Early initialization |
 | lua/Main.ovl | Path tool, placement, persistence, junctions, navigation and first-person camera |
-| Manifest.xml | Content pack identity and 1.2 version |
+| Manifest.xml | Content pack identity and 1.2.1 version |
 
 The compatibility layer verifies the executable layout with SHA-256 and uses the matching address profile. The installer checks the live bytes and all 144 patch ranges. A changed timestamp can pass if the checked layout still matches. A new layout requires review before activation. The guest source-classifier cleanup call is derived from the existing slope-classifier anchor and checked against its complete local instruction sequence for each supported profile.
 
